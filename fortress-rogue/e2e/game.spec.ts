@@ -21,7 +21,7 @@ async function snap(page: Page): Promise<Snap | null> {
 }
 
 async function lowQuality(page: Page) {
-  await page.addInitScript(() => localStorage.setItem('fortress-rogue.settings.v1', JSON.stringify({ quality: 'low', bgm: false })));
+  await page.addInitScript(() => localStorage.setItem('fortress-rogue.settings.v1', JSON.stringify({ quality: 'low', bgm: false, powerMode: 'numeric' })));
 }
 
 async function startBattle(page: Page, mode: 'vsAi' | 'practice', query = '') {
@@ -170,4 +170,21 @@ test('編成：入手済みの機体とパイロットで出撃でき、補正�
   expect(info.tank).toBe('phantom_nocturne');
   expect(info.pilot).toBe('crow');
   expect(info.delayMult).toBeCloseTo(0.72 * 0.94);
+});
+
+test('溜め撃ち：発射ボタン長押しでパワーが溜まり、離すと発射される', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('fortress-rogue.settings.v1', JSON.stringify({ quality: 'low', bgm: false, powerMode: 'charge' })));
+  await startBattle(page, 'practice', '?speed=3');
+  await expect.poll(async () => (await snap(page))?.isPlayerTurn, { timeout: 60_000 }).toBe(true);
+  await page.keyboard.down('Space');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __battleScene: any }).__battleScene.charge?.power ?? 0)).toBeGreaterThan(30);
+  await page.screenshot({ path: 'e2e/screenshots/charge.png' });
+  await page.keyboard.up('Space');
+  await expect.poll(async () => (await snap(page))?.phase).not.toBe('aiming');
+  const shot = await page.evaluate(() => (window as unknown as { __battleScene: any }).__battleScene.battle.tanks[0].lastShot);
+  expect(shot.power).toBeGreaterThan(30);
+  expect(shot.power).toBeLessThan(100);
+  // 発射されたパワーがコマンドとして記録されている（リプレイ可能）
+  const logged = await page.evaluate(() => (window as unknown as { __battleScene: any }).__battleScene.battle.commandLog.filter((c: any) => c.cmd.type === 'power').length);
+  expect(logged).toBeGreaterThan(0);
 });

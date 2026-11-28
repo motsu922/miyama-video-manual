@@ -81,7 +81,7 @@ export class HudScene extends Phaser.Scene {
     drag.on('pointerout', () => (last = null));
 
     this.g = this.add.graphics();
-    this.dyn = this.add.graphics();
+    this.dyn = this.add.graphics().setDepth(5); // ゲージ類は操作パネルより前面
     // 上部バー
     this.g.fillStyle(0x080a16, 0.82);
     this.g.fillRect(0, 0, 1280, 64);
@@ -137,10 +137,16 @@ export class HudScene extends Phaser.Scene {
     // パワー
     textJP(this, 440, PANEL_Y + 8, 'パワー', 14, COLORS.dim);
     this.powerText = textPX(this, 790, PANEL_Y + 8, '60', 18, COLORS.yellow).setOrigin(1, 0);
-    mkBtn(476, by + 30, 64, 60, '－', () => this.bs.cmdPower(-1), { size: 26, repeat: true, accent: COLORS.yellow }).setName('power-down');
-    mkBtn(756, by + 30, 64, 60, '＋', () => this.bs.cmdPower(1), { size: 26, repeat: true, accent: COLORS.yellow }).setName('power-up');
+    const charge = this.bs.chargeMode;
+    if (!charge) {
+      mkBtn(476, by + 30, 64, 60, '－', () => this.bs.cmdPower(-1), { size: 26, repeat: true, accent: COLORS.yellow }).setName('power-down');
+      mkBtn(756, by + 30, 64, 60, '＋', () => this.bs.cmdPower(1), { size: 26, repeat: true, accent: COLORS.yellow }).setName('power-up');
+    } else {
+      textJP(this, 616, by + 14, '発射ボタン（Space）を長押しで溜めて、離して発射', 14, COLORS.yellow).setOrigin(0.5, 0);
+    }
     this.lastShotText = textJP(this, 616, by + 42, '', 13, COLORS.dim).setOrigin(0.5, 0);
-    const pz = this.add.zone(616, PANEL_Y + 52, 300, 40).setInteractive({ useHandCursor: true });
+    const pz = this.add.zone(616, PANEL_Y + 52, 300, 40);
+    if (!charge) pz.setInteractive({ useHandCursor: true });
     const setFromPointer = (p: Phaser.Input.Pointer) => {
       const t = Phaser.Math.Clamp((p.x - 468) / 296, 0, 1);
       this.bs.cmdSetPower(Math.round(POWER_MIN + t * (POWER_MAX - POWER_MIN)));
@@ -167,7 +173,15 @@ export class HudScene extends Phaser.Scene {
       this.weaponBtns.push(btn);
     });
     // 発射・ターン終了
-    this.fire = mkBtn(1172, by - 10, 176, 92, '発射', () => this.bs.cmdFire(), { size: 32, sub: 'FIRE', accent: COLORS.red, fill: 0x3a1020 });
+    this.fire = mkBtn(1172, by - 10, 176, 92, '発射', () => this.bs.firePress(), {
+      size: 32,
+      sub: charge ? 'HOLD → RELEASE' : 'FIRE',
+      accent: COLORS.red,
+      fill: 0x3a1020,
+      onRelease: () => this.bs.fireRelease(),
+    });
+    // ボタン外で指を離しても発射する
+    this.input.on('pointerup', () => this.bs.fireRelease());
     this.fire.setName('fire');
     mkBtn(1172, by + 56, 176, 36, 'ターン終了', () => this.bs.cmdEndTurn(), { size: 16, accent: COLORS.dim }).setName('end-turn');
     this.delayText = textPX(this, 1088, PANEL_Y + 8, '', 9, COLORS.cyan).setOrigin(0, 0);
@@ -269,11 +283,11 @@ export class HudScene extends Phaser.Scene {
           break;
         case 'KeyE':
         case 'PageUp':
-          bs.cmdPower(fine);
+          if (!bs.chargeMode) bs.cmdPower(fine);
           break;
         case 'KeyQ':
         case 'PageDown':
-          bs.cmdPower(-fine);
+          if (!bs.chargeMode) bs.cmdPower(-fine);
           break;
         case 'Digit1':
           bs.cmdWeapon(0);
@@ -288,7 +302,7 @@ export class HudScene extends Phaser.Scene {
           bs.cmdFlip();
           break;
         case 'Space':
-          bs.cmdFire();
+          if (!ev.repeat) bs.firePress();
           break;
         case 'Enter':
           bs.cmdEndTurn();
@@ -302,6 +316,7 @@ export class HudScene extends Phaser.Scene {
       }
     });
     kb.on('keyup', (ev: KeyboardEvent) => {
+      if (ev.code === 'Space') bs.fireRelease();
       if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') held.delete('L');
       if (ev.code === 'ArrowRight' || ev.code === 'KeyD') held.delete('R');
       if (ev.code.startsWith('Arrow') || ev.code === 'KeyA' || ev.code === 'KeyD') {
@@ -420,13 +435,26 @@ export class HudScene extends Phaser.Scene {
       const human = b.tanks.find((t) => t.team === PLAYER_TEAM)!;
       const shown = mine ? a : human;
       this.angleText.setText(`${Number.isInteger(shown.angle) ? shown.angle : shown.angle.toFixed(1)}°`);
-      this.powerText.setText(`${Number.isInteger(shown.power) ? shown.power : shown.power.toFixed(1)}`);
+      const charging = mine ? this.bs.charge : null;
+      const power = charging ? charging.power : shown.power;
+      this.powerText.setText(charging ? `${Math.floor(power)}` : `${Number.isInteger(power) ? power : power.toFixed(1)}`);
       this.lastShotText.setText(shown.lastShot ? `前回 ${shown.lastShot.angle}° / ${shown.lastShot.power}` : '');
       // パワーゲージ
       const px = 468;
       const pw = 296;
-      const pt = (shown.power - POWER_MIN) / (POWER_MAX - POWER_MIN);
-      drawBar(g, px, PANEL_Y + 34, pw, 26, pt, COLORS.yellow);
+      const pt = (power - POWER_MIN) / (POWER_MAX - POWER_MIN);
+      // 溜め中は赤→黄の発光ゲージ
+      const barCol = charging ? (pt > 0.85 ? COLORS.red : pt > 0.5 ? 0xff9a3d : COLORS.yellow) : COLORS.yellow;
+      if (charging) {
+        g.fillStyle(barCol, 0.25 + Math.sin(this.time.now / 60) * 0.1);
+        g.fillRect(px - 4, PANEL_Y + 30, pw + 8, 34);
+      }
+      drawBar(g, px, PANEL_Y + 34, pw, 26, pt, barCol);
+      if (charging) {
+        const hx = px + 2 + pt * (pw - 4);
+        g.fillStyle(0xffffff, 1);
+        g.fillRect(hx - 1, PANEL_Y + 32, 3, 30);
+      }
       for (let i = 1; i < 10; i++) {
         g.fillStyle(0xffffff, 0.15);
         g.fillRect(px + (pw * i) / 10, PANEL_Y + 36, 1, 22);

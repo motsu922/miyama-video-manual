@@ -4,10 +4,12 @@ export interface Settings {
   bgm: boolean;
   shake: boolean;
   showFps: boolean;
+  /** パワー操作：'charge' = 発射ボタン長押しで溜めて離して撃つ / 'numeric' = 数値を指定して撃つ */
+  powerMode: 'charge' | 'numeric';
 }
 
 const KEY = 'fortress-rogue.settings.v1';
-const DEFAULTS: Settings = { quality: 'high', sfx: true, bgm: true, shake: true, showFps: false };
+const DEFAULTS: Settings = { quality: 'high', sfx: true, bgm: true, shake: true, showFps: false, powerMode: 'charge' };
 
 function load(): Settings {
   try {

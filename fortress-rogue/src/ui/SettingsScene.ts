@@ -14,6 +14,9 @@ export class SettingsScene extends Phaser.Scene {
     textPX(this, 640, 84, 'SETTINGS', 28, COLORS.magenta).setOrigin(0.5);
     textJP(this, 640, 120, '設定', 20, COLORS.dim).setOrigin(0.5);
     const rows: [string, () => string, () => void][] = [
+      ['パワー操作', () => (settings.powerMode === 'charge' ? '溜め撃ち（長押し）' : '数値指定'), () => {
+        settings.powerMode = settings.powerMode === 'charge' ? 'numeric' : 'charge';
+      }],
       ['画質', () => (settings.quality === 'high' ? '高（ブルーム有）' : '低（軽量）'), () => {
         settings.quality = settings.quality === 'high' ? 'low' : 'high';
         services.bg?.setQuality(settings.quality);
@@ -24,11 +27,11 @@ export class SettingsScene extends Phaser.Scene {
       ['性能表示（FPS）', () => (settings.showFps ? 'ON' : 'OFF'), () => (settings.showFps = !settings.showFps)],
     ];
     rows.forEach(([label, value, toggle], i) => {
-      const y = 188 + i * 76;
+      const y = 172 + i * 66;
       textJP(this, 360, y, label, 24, COLORS.text).setOrigin(0, 0.5);
       const b = new NeonButton(this, 800, y, {
         w: 300,
-        h: 58,
+        h: 54,
         label: value(),
         size: 22,
         accent: COLORS.cyan,

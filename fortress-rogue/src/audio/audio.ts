@@ -161,6 +161,31 @@ class AudioEngine {
     const seq = victory ? [523, 659, 784, 1046, 784, 1046] : [392, 349, 311, 262];
     seq.forEach((f, i) => this.tone(victory ? 'square' : 'triangle', f, f, 0.22, 0.1, i * 0.14));
   }
+  private chargeOsc: { osc: OscillatorNode; gain: GainNode } | null = null;
+  /** 溜め撃ち：パワーに応じて上昇する音 */
+  charge(power: number | null) {
+    if (!this.ctx) return;
+    if (power === null) {
+      if (this.chargeOsc) {
+        const c = this.chargeOsc;
+        c.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+        c.osc.stop(this.ctx.currentTime + 0.1);
+        this.chargeOsc = null;
+      }
+      return;
+    }
+    if (!settings.sfx) return;
+    if (!this.chargeOsc) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'square';
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.035;
+      osc.connect(gain).connect(this.sfxBus!);
+      osc.start();
+      this.chargeOsc = { osc, gain };
+    }
+    this.chargeOsc.osc.frequency.setTargetAtTime(180 + power * 9, this.ctx.currentTime, 0.01);
+  }
   moveHum(on: boolean) {
     if (!this.ctx) return;
     if (on && !this.hum && settings.sfx) {

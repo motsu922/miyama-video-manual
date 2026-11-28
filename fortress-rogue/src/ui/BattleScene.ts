@@ -3,7 +3,7 @@ import { audio } from '../audio/audio';
 import { simulateShot } from '../combat/shot';
 import { Battle, PLAYER_TEAM, barrelGeometry } from '../core/battle';
 import type { BattleEvent, BattleSetup, TankState, UnitSetup } from '../core/types';
-import { FIXED_DT } from '../data/balance';
+import { FIXED_DT, POWER_MAX, POWER_MIN } from '../data/balance';
 import { STAGES, getStage } from '../data/stages';
 import { BASE_TANKS } from '../data/tanks';
 import { limitBreakOf } from '../meta/collection';
@@ -89,6 +89,7 @@ export class BattleScene extends Phaser.Scene {
     this.popups.length = 0;
     this.predictionKey = '';
     this.predictionPaths = [];
+    this.charge = null;
   }
 
   create() {
@@ -157,6 +158,7 @@ export class BattleScene extends Phaser.Scene {
     audio.playBgm('battle');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       audio.moveHum(false);
+      audio.charge(null);
       this.scene.stop('Hud');
     });
     (window as unknown as { __battleScene?: BattleScene }).__battleScene = this;
@@ -201,6 +203,48 @@ export class BattleScene extends Phaser.Scene {
     const id = this.battle.defOf(a).weapons[i];
     if (id) this.battle.apply({ type: 'weapon', weaponId: id });
   }
+  /** 溜め撃ちの状態（UI側のみ。確定したパワーはコマンドとして記録される） */
+  charge: { power: number } | null = null;
+  /** 溜め速度（パワー/秒）：最小→最大まで約2.1秒 */
+  static readonly CHARGE_RATE = 45;
+
+  get chargeMode() {
+    return settings.powerMode === 'charge';
+  }
+
+  /** 発射ボタンを押した：数値指定なら即発射、溜め撃ちなら溜め開始 */
+  firePress() {
+    if (!this.chargeMode) return this.cmdFire();
+    if (!this.isPlayerTurn || this.charge || !this.battle.active?.grounded) return;
+    this.cmdMove(0);
+    this.charge = { power: POWER_MIN };
+    audio.charge(POWER_MIN);
+  }
+
+  /** 発射ボタンを離した：溜めたパワーで発射 */
+  fireRelease() {
+    const c = this.charge;
+    if (!c) return;
+    this.charge = null;
+    audio.charge(null);
+    if (!this.isPlayerTurn) return;
+    this.battle.apply({ type: 'power', power: Math.round(c.power * 10) / 10 });
+    this.cmdFire();
+  }
+
+  private updateCharge(dtSec: number) {
+    const c = this.charge;
+    if (!c) return;
+    if (!this.isPlayerTurn) {
+      this.charge = null;
+      audio.charge(null);
+      return;
+    }
+    c.power = Math.min(POWER_MAX, c.power + BattleScene.CHARGE_RATE * dtSec);
+    audio.charge(c.power);
+    if (c.power >= POWER_MAX) this.fireRelease(); // 最大まで溜まったら自動発射
+  }
+
   cmdFire() {
     if (!this.isPlayerTurn) return;
     audio.moveHum(false);
@@ -254,6 +298,7 @@ export class BattleScene extends Phaser.Scene {
       this.perf.simMs = performance.now() - s0;
     }
     if (this.battle.phase === 'aiming') this.ai.update(realDt);
+    this.updateCharge(deltaMs / 1000);
     // 地形の再描画（変化した領域のみ）
     const dirty = this.battle.terrain.dirty;
     if (dirty) {
