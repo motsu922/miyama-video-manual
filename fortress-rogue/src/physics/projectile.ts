@@ -22,6 +22,8 @@ export interface Projectile {
   prevVy: number;
   warhead: WarheadDef;
   alive: boolean;
+  /** 発射者（パイロット）による風の影響倍率。既定1 */
+  windScale?: number;
 }
 
 /** 衝突判定に必要な戦車の矩形情報（読み取り専用ビュー） */
@@ -49,9 +51,9 @@ export function pointInHitbox(t: HitboxView, px: number, py: number): boolean {
   return px >= t.x - t.w / 2 && px <= t.x + t.w / 2 && py >= t.y - t.h && py <= t.y;
 }
 
-export function accelerationOf(weapon: WeaponDef, wind: number): { ax: number; ay: number } {
+export function accelerationOf(weapon: WeaponDef, wind: number, windScale = 1): { ax: number; ay: number } {
   return {
-    ax: (wind * WIND_ACCEL_PER_UNIT * weapon.windFactor) / weapon.mass,
+    ax: (wind * WIND_ACCEL_PER_UNIT * weapon.windFactor * windScale) / weapon.mass,
     ay: GRAVITY * weapon.gravityScale,
   };
 }
@@ -68,7 +70,7 @@ export function launchVelocity(weapon: WeaponDef, angleDeg: number, power: numbe
  * 1ステップの移動線分を COLLISION_SUBSTEP 以下に分割して判定するため、高速弾でもすり抜けない。
  */
 export function stepProjectile(p: Projectile, weapon: WeaponDef, env: PhysicsEnv, dt: number): Collision | null {
-  const { ax, ay } = accelerationOf(weapon, env.wind);
+  const { ax, ay } = accelerationOf(weapon, env.wind, p.windScale ?? 1);
   p.prevVy = p.vy;
   p.vx += ax * dt;
   p.vy += ay * dt;

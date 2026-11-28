@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Background3D } from './background/background3d';
 import { BattleScene } from './ui/BattleScene';
 import { BootScene } from './ui/BootScene';
+import { GachaScene } from './ui/GachaScene';
 import { HudScene } from './ui/HudScene';
 import { ResultScene } from './ui/ResultScene';
 import { SelectScene } from './ui/SelectScene';
@@ -42,7 +43,7 @@ async function boot() {
     pixelArt: true,
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     input: { activePointers: 3 },
-    scene: [BootScene, TitleScene, SelectScene, BattleScene, HudScene, ResultScene, SettingsScene],
+    scene: [BootScene, TitleScene, SelectScene, BattleScene, HudScene, ResultScene, SettingsScene, GachaScene],
   });
   (window as unknown as { __game: Phaser.Game }).__game = game;
 }

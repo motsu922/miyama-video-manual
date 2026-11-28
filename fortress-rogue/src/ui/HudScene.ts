@@ -5,6 +5,7 @@ import type { BattleEvent, TankState } from '../core/types';
 import { POWER_MAX, POWER_MIN, WIND_MAX } from '../data/balance';
 import { TANKS } from '../data/tanks';
 import { WEAPONS } from '../data/weapons';
+import { PILOTS } from '../data/pilots';
 import { TEAM_PALETTES } from '../rendering/palette';
 import { tankTextureKey } from '../rendering/sprites';
 import type { BattleScene } from './BattleScene';
@@ -156,7 +157,7 @@ export class HudScene extends Phaser.Scene {
     const player0 = player;
     TANKS[player0.defId].weapons.forEach((wid, i) => {
       const w = WEAPONS[wid];
-      const d = Math.round(b.delays[w.delayKey] * TANKS[player0.defId].delayMult);
+      const d = Math.round(b.delays[w.delayKey] * b.defOf(player0).delayMult);
       const btn = mkBtn(866 + i * 86, by + 6, 80, 96, w.name.replace('地形破壊弾', '地形破壊'), () => this.bs.cmdWeapon(i), {
         size: 15,
         sub: `D${d}`,
@@ -208,9 +209,10 @@ export class HudScene extends Phaser.Scene {
 
   private addCard(t: TankState, x: number, y: number, w: number, h = 52) {
     const def = TANKS[t.defId];
+    const pilot = t.pilotId ? PILOTS[t.pilotId] : null;
     const ci = t.team === PLAYER_TEAM ? 0 : t.id === 1 ? 1 : 2;
     const icon = this.add.image(x + 22, y + h / 2 + 8, tankTextureKey(t.defId, ci, 0)).setOrigin(0.5, 1).setScale(h > 30 ? 1 : 0.6);
-    const name = textJP(this, x + 46, y + (h > 30 ? 2 : 1), `${t.name}  ${def.name}`, h > 30 ? 16 : 12, TEAM_PALETTES[ci].neon);
+    const name = textJP(this, x + 46, y + (h > 30 ? 2 : 1), `${pilot ? pilot.name : t.name}  ${def.name}`, h > 30 ? 16 : 12, TEAM_PALETTES[ci].neon);
     const hp = textPX(this, x + w, y + (h > 30 ? 6 : 3), '', h > 30 ? 11 : 8, COLORS.text).setOrigin(1, 0);
     this.cards.push({ name, hp, icon, x, y, w, tank: t });
   }
@@ -414,7 +416,7 @@ export class HudScene extends Phaser.Scene {
     // 操作パネル
     for (const c of this.controls) c.setEnabled(mine);
     if (a) {
-      const def = TANKS[a.defId];
+      const def = b.defOf(a);
       const human = b.tanks.find((t) => t.team === PLAYER_TEAM)!;
       const shown = mine ? a : human;
       this.angleText.setText(`${Number.isInteger(shown.angle) ? shown.angle : shown.angle.toFixed(1)}°`);

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { TANK_LIST } from '../data/tanks';
+import { BASE_TANKS } from '../data/tanks';
+import { save } from '../meta/store';
 import { barrelTextureKey, tankTextureKey } from '../rendering/sprites';
 import { services } from './services';
 import { COLORS, NeonButton, css, textJP, textPX } from './widgets';
@@ -26,7 +27,7 @@ export class TitleScene extends Phaser.Scene {
     this.tweens.add({ targets: title2, x: cx - 3, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
 
     // 戦車ラインナップ（ドット絵を整数倍拡大）
-    TANK_LIST.forEach((def, i) => {
+    BASE_TANKS.forEach((def, i) => {
       const x = 360 + i * 280;
       const y = 650;
       const body = this.add.image(x, y, tankTextureKey(def.id, i === 0 ? 0 : i === 1 ? 1 : 2, 0)).setOrigin(0.5, 1).setScale(3);
@@ -43,16 +44,18 @@ export class TitleScene extends Phaser.Scene {
     const items: [string, string, () => void][] = [
       ['AI対戦', 'VS CPU', () => this.scene.start('Select', { mode: 'vsAi' })],
       ['練習モード', 'PRACTICE', () => this.scene.start('Select', { mode: 'practice' })],
+      ['ガチャ', 'GACHA', () => this.scene.start('Gacha', { back: { scene: 'Title' } })],
       ['設定', 'SETTINGS', () => this.scene.start('Settings')],
     ];
+    const accents = [COLORS.cyan, COLORS.yellow, 0xffd84d, COLORS.magenta];
     items.forEach(([label, sub, fn], i) => {
-      new NeonButton(this, cx, 318 + i * 86, {
+      new NeonButton(this, cx, 300 + i * 72, {
         w: 380,
-        h: 70,
+        h: 60,
         label,
         sub,
-        size: 28,
-        accent: i === 0 ? COLORS.cyan : i === 1 ? COLORS.yellow : COLORS.magenta,
+        size: 26,
+        accent: accents[i],
         onPress: () => {
           audio.resume();
           audio.select();
@@ -60,7 +63,9 @@ export class TitleScene extends Phaser.Scene {
         },
       }).setName(`menu-${i}`);
     });
-    textPX(this, 1270, 712, 'PHASE 1 PROTOTYPE v0.1', 10, COLORS.dim).setOrigin(1, 1);
+    textPX(this, 1270, 712, 'PHASE 1 PROTOTYPE v0.2', 10, COLORS.dim).setOrigin(1, 1);
+    textPX(this, 1262, 18, `${save.coins}`, 18, COLORS.yellow).setOrigin(1, 0);
+    textJP(this, 1262, 44, '所持コア', 13, COLORS.dim).setOrigin(1, 0);
     textJP(this, 10, 712, 'PC: ←→移動 ↑↓角度 Q/E パワー 1-3武器 SPACE発射 ENTERターン終了', 14, COLORS.dim).setOrigin(0, 1);
 
     this.input.once('pointerdown', () => {

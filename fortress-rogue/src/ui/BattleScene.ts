@@ -5,7 +5,9 @@ import { Battle, PLAYER_TEAM, barrelGeometry } from '../core/battle';
 import type { BattleEvent, BattleSetup, TankState, UnitSetup } from '../core/types';
 import { FIXED_DT } from '../data/balance';
 import { STAGES, getStage } from '../data/stages';
-import { TANK_LIST } from '../data/tanks';
+import { BASE_TANKS } from '../data/tanks';
+import { limitBreakOf } from '../meta/collection';
+import { save } from '../meta/store';
 import type { TankId } from '../data/tanks';
 import { WEAPONS } from '../data/weapons';
 import { Effects } from '../effects/effects';
@@ -94,9 +96,18 @@ export class BattleScene extends Phaser.Scene {
     const seed = cfg.seed ?? (Math.floor(Math.random() * 1e9) >>> 0);
     cfg.seed = seed;
     const stageId = cfg.stageId === 'random' ? STAGES[seed % STAGES.length].id : cfg.stageId;
-    const pick = (i: number): TankId => TANK_LIST[(seed >>> (i * 3)) % TANK_LIST.length].id;
+    const pick = (i: number): TankId => BASE_TANKS[(seed >>> (i * 3)) % BASE_TANKS.length].id;
     const units: UnitSetup[] = [
-      { tankId: cfg.playerTank, team: PLAYER_TEAM, controller: AUTO_PLAYER ? 'ai' : 'human', difficulty: 'hard', name: 'YOU' },
+      {
+        tankId: cfg.playerTank,
+        team: PLAYER_TEAM,
+        controller: AUTO_PLAYER ? 'ai' : 'human',
+        difficulty: 'hard',
+        name: 'YOU',
+        pilotId: cfg.pilotId,
+        tankLimitBreak: limitBreakOf(save.tanks[cfg.playerTank]),
+        pilotLimitBreak: limitBreakOf(save.pilots[cfg.pilotId]),
+      },
     ];
     if (cfg.mode === 'practice') {
       units.push({ tankId: 'vulcan', team: 1, controller: 'dummy', name: 'TARGET' });

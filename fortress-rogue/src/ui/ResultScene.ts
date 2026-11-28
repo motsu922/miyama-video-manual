@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { audio } from '../audio/audio';
 import { PLAYER_TEAM } from '../core/battle';
 import type { Battle } from '../core/battle';
+import { battleReward } from '../meta/rewards';
+import { persist, save } from '../meta/store';
 import type { BattleConfig } from './services';
 import { COLORS, NeonButton, css, panel, textJP, textPX } from './widgets';
 
@@ -28,6 +30,14 @@ export class ResultScene extends Phaser.Scene {
     const s = me.stats;
     const acc = s.shots > 0 ? Math.round((s.hits / s.shots) * 100) : 0;
     const sec = Math.round(durationMs / 1000);
+    // 報酬（AI対戦のみ・自動観戦モードは対象外）
+    const auto = typeof location !== 'undefined' && new URLSearchParams(location.search).get('auto') === '1';
+    const reward = config.mode === 'vsAi' && !auto ? battleReward(win, config.difficulty, config.enemyCount, s) : 0;
+    if (reward > 0) {
+      save.coins += reward;
+      if (win) save.battlesWon++;
+      persist();
+    }
     const rows: [string, string][] = [
       ['与ダメージ', `${s.damageDealt}`],
       ['命中率', `${acc}%  (${s.hits}/${s.shots})`],
@@ -36,19 +46,21 @@ export class ResultScene extends Phaser.Scene {
       ['撃破数', `${s.kills}`],
       ['戦闘時間', `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}  (${battle.turn} ターン)`],
     ];
+    rows.push(['獲得コア', reward > 0 ? `+${reward}  (所持 ${save.coins})` : config.mode === 'practice' ? '練習モードは報酬なし' : '-']);
     rows.forEach(([k, v], i) => {
-      const y = 205 + i * 50;
+      const y = 188 + i * 44;
       textJP(this, 370, y, k, 22, COLORS.dim);
       textPX(this, 910, y + 4, v, 16, COLORS.text).setOrigin(1, 0);
       const g = this.add.graphics();
       g.lineStyle(1, COLORS.line, 1);
-      g.lineBetween(370, y + 38, 910, y + 38);
+      g.lineBetween(370, y + 34, 910, y + 34);
     });
-    new NeonButton(this, 640, 535, { w: 360, h: 64, label: 'リトライ', sub: 'RETRY', size: 26, accent: COLORS.yellow, onPress: () => this.scene.start('Battle', { config: { ...config, seed: undefined } }) }).setName('retry');
-    new NeonButton(this, 460, 620, { w: 300, h: 56, label: '機体選択へ', size: 20, onPress: () => this.scene.start('Select', { config }) });
-    new NeonButton(this, 820, 620, { w: 300, h: 56, label: 'タイトルへ', size: 20, accent: COLORS.magenta, onPress: () => this.scene.start('Title') });
+    new NeonButton(this, 640, 525, { w: 360, h: 64, label: 'リトライ', sub: 'RETRY', size: 26, accent: COLORS.yellow, onPress: () => this.scene.start('Battle', { config: { ...config, seed: undefined } }) }).setName('retry');
+    new NeonButton(this, 420, 615, { w: 220, h: 56, label: '編成へ', size: 20, onPress: () => this.scene.start('Select', { config }) });
+    new NeonButton(this, 640, 615, { w: 200, h: 56, label: 'ガチャ', size: 20, accent: 0xffd84d, onPress: () => this.scene.start('Gacha', { back: { scene: 'Title' } }) }).setName('to-gacha');
+    new NeonButton(this, 860, 615, { w: 220, h: 56, label: 'タイトルへ', size: 20, accent: COLORS.magenta, onPress: () => this.scene.start('Title') });
     audio.playBgm('title');
     this.input.keyboard?.on('keydown-ENTER', () => this.scene.start('Battle', { config: { ...config, seed: undefined } }));
-    (window as unknown as { __result?: unknown }).__result = { result: battle.result, stats: s, turns: battle.turn, record: battle.record() };
+    (window as unknown as { __result?: unknown }).__result = { result: battle.result, stats: s, turns: battle.turn, reward, record: battle.record() };
   }
 }

@@ -1,4 +1,7 @@
-import type { TankId } from '../data/tanks';
+import { PILOT_LIST } from '../data/pilots';
+import type { PortraitDef } from '../data/pilots';
+import { TANK_LIST } from '../data/tanks';
+import type { ChassisId, TankId } from '../data/tanks';
 import { METAL, METAL_DARK, METAL_HI, OUTLINE, TEAM_PALETTES, TREAD_DARK, TREAD_MID, WHEEL } from './palette';
 import type { TeamPalette } from './palette';
 
@@ -141,14 +144,14 @@ function drawPhantom(p: PixelCanvas, c: TeamPalette, frame: number) {
   p.rect(20, 16, 3, 2, c.accent);
 }
 
-const DRAWERS: Record<TankId, (p: PixelCanvas, c: TeamPalette, frame: number) => void> = {
+const DRAWERS: Record<ChassisId, (p: PixelCanvas, c: TeamPalette, frame: number) => void> = {
   storm: drawStorm,
   vulcan: drawVulcan,
   phantom: drawPhantom,
 };
 
 /** 砲身テクスチャ（原点=支点） */
-const BARREL: Record<TankId, { len: number; thick: number }> = {
+const BARREL: Record<ChassisId, { len: number; thick: number }> = {
   storm: { len: 13, thick: 3 },
   vulcan: { len: 16, thick: 4 },
   phantom: { len: 15, thick: 2 },
@@ -176,23 +179,26 @@ export interface GeneratedTexture {
 
 export function generateTankTextures(): GeneratedTexture[] {
   const out: GeneratedTexture[] = [];
-  for (const id of Object.keys(DRAWERS) as TankId[]) {
-    TEAM_PALETTES.forEach((pal, team) => {
+  for (const def of TANK_LIST) {
+    const id = def.id;
+    const chassis = def.chassis;
+    const palettes: TeamPalette[] = def.palette ? [def.palette, TEAM_PALETTES[1], TEAM_PALETTES[2]] : TEAM_PALETTES;
+    palettes.forEach((pal, team) => {
       for (const frame of [0, 1] as const) {
         const p = new PixelCanvas(TANK_W, TANK_H);
-        DRAWERS[id](p, pal, frame);
+        DRAWERS[chassis](p, pal, frame);
         p.outline();
         out.push({ key: tankTextureKey(id, team, frame), canvas: p.toCanvas() });
       }
       // 撃破後の残骸
       const w = new PixelCanvas(TANK_W, TANK_H);
-      DRAWERS[id](w, pal, 0);
+      DRAWERS[chassis](w, pal, 0);
       w.outline();
       w.map((c) => (c === OUTLINE ? c : darken(c, 0.32)));
       for (let i = 0; i < 18; i++) w.set(8 + ((i * 7) % 24), 12 + ((i * 5) % 12), w.get(8 + ((i * 7) % 24), 12 + ((i * 5) % 12)) ? '#1a120e' : null);
       out.push({ key: tankTextureKey(id, team, 'wreck'), canvas: w.toCanvas() });
       // 砲身
-      const b = BARREL[id];
+      const b = BARREL[chassis];
       const bp = new PixelCanvas(b.len + 2, b.thick + 2);
       bp.rect(1, 1, b.len, b.thick, METAL);
       bp.hline(1, b.len, 1, METAL_HI);
@@ -203,6 +209,112 @@ export function generateTankTextures(): GeneratedTexture[] {
     });
   }
   return out;
+}
+
+export const PORTRAIT_SIZE = 32;
+export function pilotTextureKey(id: string) {
+  return `pilot_${id}`;
+}
+
+function shade(hex: string, f: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v * f)));
+  return `#${((1 << 24) | (c((n >> 16) & 255) << 16) | (c((n >> 8) & 255) << 8) | c(n & 255)).toString(16).slice(1)}`;
+}
+
+/** パイロットのドット絵バストアップ（32x32）を生成 */
+function drawPortrait(d: PortraitDef): PixelCanvas {
+  const p = new PixelCanvas(PORTRAIT_SIZE, PORTRAIT_SIZE);
+  const skinS = shade(d.skin, 0.82);
+  const hairS = shade(d.hair, 0.7);
+  const hairH = shade(d.hair, 1.25);
+  // 肩・パイロットスーツ
+  p.round(4, 25, 24, 7, d.suit);
+  p.hline(5, 26, 25, shade(d.suit, 1.3));
+  p.rect(13, 25, 6, 2, shade(d.suit, 0.7));
+  p.rect(14, 22, 4, 3, skinS); // 首
+  // 後ろ髪（ロング・ポニー）
+  if (d.hairStyle === 'long') {
+    p.rect(8, 9, 16, 17, hairS);
+  }
+  if (d.hairStyle === 'pony') p.rect(22, 10, 4, 12, hairS);
+  // 顔
+  p.round(10, 8, 12, 15, d.skin);
+  p.rect(10, 18, 1, 3, skinS);
+  p.rect(21, 18, 1, 3, skinS);
+  p.hline(12, 19, 22, skinS);
+  // 目・口
+  p.rect(12, 15, 2, 2, d.eye);
+  p.rect(18, 15, 2, 2, d.eye);
+  p.set(12, 15, '#ffffff');
+  p.set(18, 15, '#ffffff');
+  p.hline(12, 13, 14, hairS);
+  p.hline(18, 19, 14, hairS);
+  p.hline(15, 16, 20, shade(d.skin, 0.65));
+  // 前髪・髪型
+  if (d.hairStyle === 'helmet') {
+    p.round(8, 5, 16, 9, '#d8d8e0');
+    p.hline(9, 22, 6, '#ffffff');
+  } else {
+    p.round(9, 6, 14, 6, d.hair);
+    p.hline(10, 21, 6, hairH);
+    if (d.hairStyle === 'spiky') {
+      for (let x = 9; x < 23; x += 3) {
+        p.set(x, 5, d.hair);
+        p.set(x + 1, 4, d.hair);
+      }
+      p.rect(10, 12, 2, 2, d.hair);
+      p.rect(20, 12, 2, 2, d.hair);
+    } else if (d.hairStyle === 'bob') {
+      p.rect(8, 9, 3, 12, d.hair);
+      p.rect(21, 9, 3, 12, d.hair);
+      p.hline(11, 20, 12, d.hair);
+    } else if (d.hairStyle === 'long') {
+      p.rect(8, 9, 3, 14, d.hair);
+      p.rect(21, 9, 3, 14, d.hair);
+      p.rect(11, 12, 4, 2, d.hair);
+    } else if (d.hairStyle === 'pony') {
+      p.rect(9, 10, 2, 5, d.hair);
+      p.rect(13, 12, 7, 1, d.hair);
+    } else {
+      p.rect(9, 10, 2, 4, d.hair);
+      p.rect(21, 10, 2, 4, d.hair);
+      p.rect(12, 12, 5, 1, d.hair);
+    }
+  }
+  // アクセサリー
+  switch (d.accessory) {
+    case 'goggles':
+      p.hline(9, 22, 9, '#3a3a48');
+      p.rect(11, 8, 4, 3, '#7af0ff');
+      p.rect(17, 8, 4, 3, '#7af0ff');
+      break;
+    case 'scar':
+      p.set(19, 17, '#a04040');
+      p.set(20, 18, '#a04040');
+      p.set(19, 19, '#a04040');
+      break;
+    case 'headset':
+      p.rect(8, 13, 2, 5, '#3a3a48');
+      p.set(10, 19, '#3a3a48');
+      p.hline(11, 13, 20, '#3a3a48');
+      p.set(14, 20, '#ff5a5a');
+      break;
+    case 'visor':
+      p.hline(10, 21, 15, '#ff4d6a');
+      p.hline(10, 21, 16, shade('#ff4d6a', 0.7));
+      break;
+    case 'eyepatch':
+      p.rect(17, 14, 4, 3, '#101014');
+      p.hline(10, 21, 13, '#101014');
+      break;
+  }
+  p.outline();
+  return p;
+}
+
+export function generatePilotTextures(): GeneratedTexture[] {
+  return PILOT_LIST.map((pl) => ({ key: pilotTextureKey(pl.id), canvas: drawPortrait(pl.portrait).toCanvas() }));
 }
 
 /** エフェクト用テクスチャ（こちらはドット制約なし、滑らかに補間する） */

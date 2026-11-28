@@ -9,6 +9,7 @@ import { FIXED_DT } from '../data/balance';
 import { TANKS } from '../data/tanks';
 import { WEAPONS } from '../data/weapons';
 import type { WeaponId } from '../data/weapons';
+import type { TankDef } from '../data/tanks';
 import { launchVelocity } from '../physics/projectile';
 import type { PhysicsEnv, Projectile } from '../physics/projectile';
 import { moveStep, settleStep } from '../physics/tankBody';
@@ -95,8 +96,7 @@ function cloneTank(t: TankState): TankState {
 }
 
 /** 移動をシミュレーション（戦闘本体と同じ moveStep / settleStep を使用） */
-export function simulateMove(terrain: Terrain, tank: TankState, targetDx: number): { x: number; y: number; ok: boolean; moved: number } {
-  const def = TANKS[tank.defId];
+export function simulateMove(terrain: Terrain, tank: TankState, targetDx: number, def: TankDef = TANKS[tank.defId]): { x: number; y: number; ok: boolean; moved: number } {
   const b = cloneTank(tank);
   const dir: 1 | -1 = targetDx >= 0 ? 1 : -1;
   const limit = Math.min(Math.abs(targetDx), def.moveRange - tank.moveUsed);
@@ -135,11 +135,11 @@ export function positionSafety(terrain: Terrain, x: number, y: number): number {
   return -danger;
 }
 
-function makeProjectile(t: TankState, weaponId: WeaponId, angle: number, power: number, facing: 1 | -1): Projectile {
+function makeProjectile(t: TankState, weaponId: WeaponId, angle: number, power: number, facing: 1 | -1, windScale = 1): Projectile {
   const weapon = WEAPONS[weaponId];
   const g = barrelGeometry({ ...t, angle, facing });
   const v = launchVelocity(weapon, angle, power, facing);
-  return { id: 1, ownerId: t.id, weaponId, generation: 0, x: g.muzzleX, y: g.muzzleY, vx: v.vx, vy: v.vy, t: 0, prevVy: v.vy, warhead: weapon.warhead, alive: true };
+  return { id: 1, ownerId: t.id, weaponId, generation: 0, x: g.muzzleX, y: g.muzzleY, vx: v.vx, vy: v.vy, t: 0, prevVy: v.vy, warhead: weapon.warhead, alive: true, windScale };
 }
 
 interface Evaluation {
@@ -151,7 +151,8 @@ interface Evaluation {
 
 /** 着弾リストを評価（ダメージ計算は戦闘本体と同じ computeHit） */
 function evaluateImpacts(battle: Battle, shooter: TankState, tanks: TankState[], impacts: TracedImpact[]): Evaluation {
-  const def = TANKS[shooter.defId];
+  const def = battle.defOf(shooter);
+  const table = battle.hitTableFor(shooter);
   let enemyDmg = 0;
   let selfDmg = 0;
   let killBonus = 0;
@@ -160,7 +161,7 @@ function evaluateImpacts(battle: Battle, shooter: TankState, tanks: TankState[],
     if (im.kind === 'out') continue;
     for (const t of tanks) {
       if (!t.alive) continue;
-      const r = computeHit({ id: t.id, x: t.x, y: t.y, facing: t.facing, def: TANKS[t.defId] }, { x: im.x, y: im.y, directTankId: im.tankId }, im.warhead, def.firepower, battle.hit);
+      const r = computeHit({ id: t.id, x: t.x, y: t.y, facing: t.facing, def: battle.defOf(t) }, { x: im.x, y: im.y, directTankId: im.tankId }, im.warhead, def.firepower, table);
       if (!r) continue;
       dmgByTank.set(t.id, (dmgByTank.get(t.id) ?? 0) + r.damage);
     }
@@ -178,7 +179,7 @@ function evaluateImpacts(battle: Battle, shooter: TankState, tanks: TankState[],
 
 /** 着弾後に敵が奈落へ落ちるか（地形を複製して実際に削り、落下をシミュレーション） */
 function checkFallKill(battle: Battle, shooter: TankState, impacts: TracedImpact[]): { kills: number; undermined: number } {
-  const def = TANKS[shooter.defId];
+  const def = battle.defOf(shooter);
   const terrain = battle.terrain.clone();
   for (const im of impacts) {
     if (im.kind === 'out') continue;
@@ -202,7 +203,8 @@ function checkFallKill(battle: Battle, shooter: TankState, impacts: TracedImpact
 }
 
 function searchShots(battle: Battle, shooter: TankState, profile: AiProfile, rng: Rng): ShotCandidate[] {
-  const def = TANKS[shooter.defId];
+  const def = battle.defOf(shooter);
+  const ws = def.windScale ?? 1;
   const tanks = battle.tanks.map(cloneTank);
   const me = tanks[shooter.id];
   me.x = shooter.x;
@@ -218,7 +220,7 @@ function searchShots(battle: Battle, shooter: TankState, profile: AiProfile, rng
   for (const weaponId of def.weapons) {
     for (let angle = 8 + angleJitter; angle <= 88; angle += profile.angleStep) {
       for (let power = 25; power <= 100; power += profile.powerStep) {
-        const tr = simulateShot(env, makeProjectile(me, weaponId, angle, power, facing));
+        const tr = simulateShot(env, makeProjectile(me, weaponId, angle, power, facing, ws));
         const ev = evaluateImpacts(battle, me, tanks, tr.impacts);
         all.push({ weaponId, facing, angle, power, score: ev.score, expectedDamage: ev.expectedDamage, selfDamage: ev.selfDamage, fallKill: false, impacts: tr.impacts });
       }
@@ -248,7 +250,7 @@ function searchShots(battle: Battle, shooter: TankState, profile: AiProfile, rng
       let sum = 0;
       let n = 0;
       for (const [da, dp] of [[-1, 0], [1, 0], [0, -1.5], [0, 1.5]] as const) {
-        const tr = simulateShot(env, makeProjectile(me, c.weaponId, c.angle + da, c.power + dp, c.facing));
+        const tr = simulateShot(env, makeProjectile(me, c.weaponId, c.angle + da, c.power + dp, c.facing, ws));
         sum += evaluateImpacts(battle, me, tanks, tr.impacts).score;
         n++;
       }
@@ -272,7 +274,7 @@ function refine(battle: Battle, shooter: TankState, c: ShotCandidate, step: numb
     for (let dp = -step; dp <= step; dp += step / 3) {
       const angle = Math.max(0, Math.min(90, c.angle + da));
       const power = Math.max(5, Math.min(100, c.power + dp));
-      const tr = simulateShot(env, makeProjectile(shooter, c.weaponId, angle, power, c.facing));
+      const tr = simulateShot(env, makeProjectile(shooter, c.weaponId, angle, power, c.facing, battle.defOf(shooter).windScale ?? 1));
       const ev = evaluateImpacts(battle, shooter, tanks, tr.impacts);
       if (ev.score > bestScore) {
         bestScore = ev.score;
@@ -302,11 +304,11 @@ export function planAiAction(battle: Battle, unitId: number, difficulty: Difficu
   const here = evalAt(me.x, me.y);
   let bestX: number | null = null;
   let best = here;
-  const def = TANKS[me.defId];
+  const def = battle.defOf(me);
   const blocked = (here.shots[0]?.expectedDamage ?? 0) < 1;
   if (allowMove && profile.moveOptions.length > 0 && (!profile.moveOnlyIfBlocked || blocked)) {
     for (const f of profile.moveOptions) {
-      const sim = simulateMove(battle.terrain, me, f * def.moveRange);
+      const sim = simulateMove(battle.terrain, me, f * def.moveRange, def);
       if (!sim.ok || sim.moved < 8) continue;
       const r = evalAt(sim.x, sim.y);
       // 移動は少しディレイが増えるのでわずかに割り引く

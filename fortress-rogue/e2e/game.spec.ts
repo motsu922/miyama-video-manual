@@ -27,9 +27,9 @@ async function lowQuality(page: Page) {
 async function startBattle(page: Page, mode: 'vsAi' | 'practice', query = '') {
   await page.goto('/' + query);
   await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Title'));
-  await tapLogical(page, 640, mode === 'vsAi' ? 318 : 404);
+  await tapLogical(page, 640, mode === 'vsAi' ? 300 : 372);
   await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Select'));
-  await tapLogical(page, 1130, 676);
+  await tapLogical(page, 1130, 682);
   await page.waitForFunction(() => (window as unknown as { __battleScene?: any }).__battleScene?.battle);
 }
 
@@ -38,12 +38,10 @@ test('タイトル→機体選択→戦闘画面が表示され、3D背景と戦
   await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Title'));
   await page.waitForTimeout(1500);
   await page.screenshot({ path: 'e2e/screenshots/title.png' });
-  await tapLogical(page, 640, 318);
+  await tapLogical(page, 640, 300);
   await page.waitForTimeout(800);
   await page.screenshot({ path: 'e2e/screenshots/select.png' });
-  // 3機体を順に選択できる
-  for (const x of [640, 1055, 225]) await tapLogical(page, x, 300);
-  await tapLogical(page, 1130, 676);
+  await tapLogical(page, 1130, 682);
   await page.waitForFunction(() => (window as unknown as { __battleScene?: any }).__battleScene?.battle);
   await page.waitForTimeout(2500);
   await expect(page.locator('#bg')).toBeVisible();
@@ -94,6 +92,8 @@ test('AI同士の自動対戦（?auto=1）で勝敗が決まりリザルト画�
   await page.waitForFunction(() => !!(window as unknown as { __result?: unknown }).__result, null, { timeout: 220_000 });
   await page.waitForTimeout(800);
   const r = await page.evaluate(() => (window as unknown as { __result: { result: string } }).__result.result);
+  // 自動観戦モードは報酬対象外
+  expect(await page.evaluate(() => (window as unknown as { __result: { reward: number } }).__result.reward)).toBe(0);
   expect(['victory', 'defeat']).toContain(r);
   await page.screenshot({ path: 'e2e/screenshots/result.png' });
 });
@@ -114,4 +114,60 @@ test.describe('スマートフォン横画面', () => {
     await page.waitForTimeout(600);
     await page.screenshot({ path: 'e2e/screenshots/mobile.png' });
   });
+});
+
+/** 所持データを事前に用意する（全機体・全パイロット所持） */
+async function ownEverything(page: Page, coins = 1500) {
+  await page.addInitScript((coins) => {
+    const tanks = Object.fromEntries(['storm', 'vulcan', 'phantom', 'storm_blaze', 'vulcan_titan', 'phantom_mirage', 'storm_zenith', 'vulcan_meteor', 'phantom_nocturne'].map((k) => [k, 1]));
+    const pilots = Object.fromEntries(['hal', 'mina', 'gou', 'sora', 'rei', 'kagura', 'jin', 'artemis', 'crow', 'elena'].map((k) => [k, 1]));
+    localStorage.setItem('fortress-rogue.save.v1', JSON.stringify({ version: 1, coins, tanks, pilots, pity: { pilot: 0, tank: 0 }, selectedTank: 'storm', selectedPilot: 'hal', totalPulls: 0, battlesWon: 0 }));
+  }, coins);
+}
+
+const saveData = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('fortress-rogue.save.v1') ?? 'null'));
+
+test('ガチャ：10連で入手→所持コアが減り、所持データが保存される', async ({ page }) => {
+  await lowQuality(page);
+  await page.goto('/');
+  await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Title'));
+  await tapLogical(page, 640, 444); // ガチャ
+  await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Gacha'));
+  await page.screenshot({ path: 'e2e/screenshots/gacha.png' });
+  await tapLogical(page, 810, 628); // 10連
+  await page.waitForFunction(() => (window as unknown as { __gacha?: any }).__gacha?.overlay?.getByName('gacha-ok'), null, { timeout: 120_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'e2e/screenshots/gacha-result.png' });
+  const s = await saveData(page);
+  expect(s.coins).toBe(600);
+  expect(s.totalPulls).toBe(10);
+  const owned = Object.values(s.pilots as Record<string, number>).reduce((a, b) => a + b, 0);
+  expect(owned).toBe(11); // 初期1 + 10連
+  await tapLogical(page, 640, 668); // OK
+  await expect.poll(() => page.evaluate(() => !!(window as unknown as { __gacha: any }).__gacha.overlay)).toBe(false);
+});
+
+test('編成：入手済みの機体とパイロットで出撃でき、補正が戦闘に反映される', async ({ page }) => {
+  await lowQuality(page);
+  await ownEverything(page);
+  await page.goto('/');
+  await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Title'));
+  await tapLogical(page, 640, 300);
+  await page.waitForFunction(() => (window as unknown as { __game?: any }).__game?.scene.isActive('Select'));
+  await tapLogical(page, 24 + 2 * 160 + 76, 98 + 2 * 106 + 50); // ファントム・ノクターン
+  await tapLogical(page, 24 + 8 * 76 + 35, 444 + 35); // クロウ
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'e2e/screenshots/hangar.png' });
+  const s = await saveData(page);
+  expect(s.selectedTank).toBe('phantom_nocturne');
+  expect(s.selectedPilot).toBe('crow');
+  await tapLogical(page, 1130, 682);
+  await page.waitForFunction(() => (window as unknown as { __battleScene?: any }).__battleScene?.battle);
+  const info = await page.evaluate(() => {
+    const b = (window as unknown as { __battleScene: any }).__battleScene.battle;
+    return { tank: b.tanks[0].defId, pilot: b.tanks[0].pilotId, delayMult: b.defOf(b.tanks[0]).delayMult };
+  });
+  expect(info.tank).toBe('phantom_nocturne');
+  expect(info.pilot).toBe('crow');
+  expect(info.delayMult).toBeCloseTo(0.72 * 0.94);
 });

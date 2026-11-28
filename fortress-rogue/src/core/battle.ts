@@ -1,4 +1,5 @@
 import { computeHit } from '../combat/damage';
+import { effectiveTankDef } from '../combat/loadout';
 import { advanceProjectiles } from '../combat/shot';
 import { ANGLE_MAX, ANGLE_MIN, FIXED_DT, POWER_MAX, POWER_MIN, WIND_MAX, WIND_MAX_CHANGE } from '../data/balance';
 import { DEFAULT_DELAYS } from '../data/delays';
@@ -68,6 +69,8 @@ export class Battle {
   /** AI専用の乱数系列（戦闘本体の乱数と干渉しない） */
   readonly aiRng: Rng;
   tanks: TankState[] = [];
+  /** ユニットごとの実効性能（機体＋パイロット＋限界突破） */
+  readonly defs: TankDef[] = [];
   projectiles: Projectile[] = [];
   wind = 0;
   tick = 0;
@@ -95,12 +98,14 @@ export class Battle {
     this.terrain = generateTerrain(this.stage, (this.stage.terrainSeed * 31 + (setup.seed % 9973)) >>> 0);
     const W = this.stage.width;
     setup.units.forEach((u, i) => {
-      const def = TANKS[u.tankId];
+      const def = effectiveTankDef(u.tankId, u.pilotId, u.tankLimitBreak ?? 0, u.pilotLimitBreak ?? 0);
+      this.defs.push(def);
       let x = this.stage.spawns[i] ?? (W * (i + 1)) / (setup.units.length + 1);
       x += this.rng.int(-16, 16);
       const t: TankState = {
         id: i,
         defId: u.tankId,
+        pilotId: u.pilotId,
         team: u.team,
         name: u.name,
         controller: u.controller,
@@ -136,7 +141,12 @@ export class Battle {
     return this.tanks[this.activeId];
   }
   defOf(t: TankState): TankDef {
-    return TANKS[t.defId];
+    return this.defs[t.id] ?? TANKS[t.defId];
+  }
+  /** 攻撃者の弱点倍率補正を反映した命中テーブル */
+  hitTableFor(attacker: TankState): HitTable {
+    const bonus = this.defOf(attacker).weakPointBonus ?? 0;
+    return bonus ? { ...this.hit, weakPoint: this.hit.weakPoint + bonus } : this.hit;
   }
   weaponOf(t: TankState): WeaponDef {
     return WEAPONS[t.weaponId];
@@ -223,6 +233,7 @@ export class Battle {
       prevVy: v.vy,
       warhead: weapon.warhead,
       alive: true,
+      windScale: this.defOf(t).windScale ?? 1,
     };
     this.projectiles.push(p);
     t.stats.shots++;
@@ -312,7 +323,7 @@ export class Battle {
         { x: col.x, y: col.y, directTankId },
         wh,
         ownerDef.firepower,
-        this.hit,
+        this.hitTableFor(owner),
       );
       if (!r) continue;
       t.hp = Math.max(0, t.hp - r.damage);

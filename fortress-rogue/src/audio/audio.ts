@@ -122,6 +122,24 @@ class AudioEngine {
     this.tone('triangle', 1760, 1760, 0.6, 0.12, 0.24);
     this.noise(0.4, 8000, 0.2, 1, 3000, 'highpass', 0.02);
   }
+  /** ガチャ演出：カプセル落下 */
+  capsule() {
+    if (!this.ok) return;
+    this.tone('triangle', 1400, 300, 0.5, 0.12);
+    this.noise(0.5, 3000, 0.15, 1, 600, 'bandpass');
+  }
+  /** ガチャ演出：カード公開（レア度で音を変える） */
+  reveal(rarity: 'R' | 'SR' | 'SSR') {
+    if (!this.ok) return;
+    if (rarity === 'R') this.tone('square', 660, 880, 0.08, 0.06);
+    else if (rarity === 'SR') {
+      [784, 988, 1175].forEach((f, i) => this.tone('square', f, f, 0.12, 0.08, i * 0.05));
+    } else {
+      [1046, 1318, 1568, 2093].forEach((f, i) => this.tone('square', f, f, 0.18, 0.09, i * 0.07));
+      this.tone('triangle', 523, 523, 1.0, 0.15, 0.28);
+      this.noise(0.8, 9000, 0.25, 1, 4000, 'highpass', 0.05);
+    }
+  }
   destroyed() {
     if (!this.ok) return;
     this.noise(1.4, 1200, 0.8, 0.4, 40);

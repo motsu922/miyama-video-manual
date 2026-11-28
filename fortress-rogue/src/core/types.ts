@@ -1,6 +1,7 @@
 import type { HitType } from '../combat/damage';
 import type { DelayTable } from '../data/delays';
 import type { HitTable } from '../data/hit';
+import type { PilotId } from '../data/pilots';
 import type { TankId } from '../data/tanks';
 import type { WeaponId } from '../data/weapons';
 import type { TankBody } from '../physics/tankBody';
@@ -15,6 +16,9 @@ export interface UnitSetup {
   controller: Controller;
   difficulty?: Difficulty;
   name: string;
+  pilotId?: PilotId;
+  tankLimitBreak?: number;
+  pilotLimitBreak?: number;
 }
 
 export interface BattleSetup {
@@ -39,6 +43,7 @@ export interface UnitStats {
 export interface TankState extends TankBody {
   id: number;
   defId: TankId;
+  pilotId?: PilotId;
   team: number;
   name: string;
   controller: Controller;

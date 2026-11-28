@@ -44,6 +44,7 @@ const split: WeaponBehavior = {
         prevVy: Math.sin(a) * speed,
         warhead: s.child,
         alive: true,
+        windScale: p.windScale,
       });
     }
     return children;

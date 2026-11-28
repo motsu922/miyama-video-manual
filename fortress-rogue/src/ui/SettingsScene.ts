@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
+import { resetSave } from '../meta/store';
 import { services } from './services';
 import { saveSettings, settings } from './settings';
 import { COLORS, NeonButton, panel, textJP, textPX } from './widgets';
@@ -9,9 +10,9 @@ export class SettingsScene extends Phaser.Scene {
     super('Settings');
   }
   create() {
-    panel(this, 290, 70, 700, 580, COLORS.magenta, 0.92);
-    textPX(this, 640, 110, 'SETTINGS', 28, COLORS.magenta).setOrigin(0.5);
-    textJP(this, 640, 148, '設定', 20, COLORS.dim).setOrigin(0.5);
+    panel(this, 290, 40, 700, 666, COLORS.magenta, 0.92);
+    textPX(this, 640, 84, 'SETTINGS', 28, COLORS.magenta).setOrigin(0.5);
+    textJP(this, 640, 120, '設定', 20, COLORS.dim).setOrigin(0.5);
     const rows: [string, () => string, () => void][] = [
       ['画質', () => (settings.quality === 'high' ? '高（ブルーム有）' : '低（軽量）'), () => {
         settings.quality = settings.quality === 'high' ? 'low' : 'high';
@@ -23,7 +24,7 @@ export class SettingsScene extends Phaser.Scene {
       ['性能表示（FPS）', () => (settings.showFps ? 'ON' : 'OFF'), () => (settings.showFps = !settings.showFps)],
     ];
     rows.forEach(([label, value, toggle], i) => {
-      const y = 210 + i * 74;
+      const y = 188 + i * 76;
       textJP(this, 360, y, label, 24, COLORS.text).setOrigin(0, 0.5);
       const b = new NeonButton(this, 800, y, {
         w: 300,
@@ -40,7 +41,25 @@ export class SettingsScene extends Phaser.Scene {
         },
       });
     });
-    new NeonButton(this, 640, 600, { w: 260, h: 60, label: '戻る', size: 24, accent: COLORS.magenta, onPress: () => this.scene.start('Title') });
+    let armed = false;
+    const reset = new NeonButton(this, 800, 584, {
+      w: 300,
+      h: 50,
+      label: '所持データを初期化',
+      size: 16,
+      accent: COLORS.red,
+      onPress: () => {
+        if (!armed) {
+          armed = true;
+          reset.setLabel('もう一度押すと初期化');
+          return;
+        }
+        resetSave();
+        reset.setLabel('初期化しました');
+      },
+    });
+    textJP(this, 360, 584, 'ガチャ・コア', 24, COLORS.text).setOrigin(0, 0.5);
+    new NeonButton(this, 640, 660, { w: 260, h: 56, label: '戻る', size: 24, accent: COLORS.magenta, onPress: () => this.scene.start('Title') });
     this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Title'));
   }
 }
