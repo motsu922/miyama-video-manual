@@ -1,5 +1,3 @@
-import '@fontsource/dotgothic16';
-import '@fontsource/press-start-2p';
 import Phaser from 'phaser';
 import { Background3D } from './background/background3d';
 import { BattleScene } from './ui/BattleScene';
@@ -13,6 +11,10 @@ import { LOGICAL_H, LOGICAL_W, services } from './ui/services';
 import { settings } from './ui/settings';
 
 async function boot() {
+  // 通常ビルドはフォントを同梱。VITE_GOOGLE_FONTS=1 のビルドは Google Fonts を利用（ファイル数削減）
+  if (!import.meta.env.VITE_GOOGLE_FONTS) {
+    await Promise.all([import('@fontsource/dotgothic16'), import('@fontsource/press-start-2p')]);
+  }
   // ピクセルフォントの読み込みを待ってからテキストを生成する
   try {
     await Promise.race([
