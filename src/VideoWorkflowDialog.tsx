@@ -1,7 +1,8 @@
-import { ArrowLeft, ArrowRight, Check, Film, Save, Scissors, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Film, Save, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { DecisionNodeMedia, Manual, VideoSource } from './types'
 import StepVideoPlayer from './StepVideoPlayer'
+import VideoTrimTimeline from './VideoTrimTimeline'
 import { validateVideoEdit, videoTime, type VideoInsert, type VideoTarget } from './videoWorkflow'
 import './VideoWorkflowDialog.css'
 
@@ -21,6 +22,7 @@ export default function VideoWorkflowDialog({ manual, request, onClose, onInsert
   const name = request.source.name
   const [edit, setEdit] = useState<Edit | null>(request.media?.videoEdit ?? null)
   const [ready, setReady] = useState(false)
+  const [time, setTime] = useState(0)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [target, setTarget] = useState<VideoTarget>(request.target ?? { kind: 'new', title: '', detail: '' })
@@ -54,35 +56,37 @@ export default function VideoWorkflowDialog({ manual, request, onClose, onInsert
   }
 
   return <dialog className="video-workflow" ref={dialog} aria-labelledby="video-workflow-title" onCancel={event => { event.preventDefault(); close() }}>
-    <header className="vw-header"><h2 id="video-workflow-title">動画を手順に追加</h2><a href="?guide=1#guide-video-howto" target="_blank" rel="noreferrer">操作マニュアル</a><button type="button" aria-label="動画編集を閉じる" title="閉じる" disabled={saving} onClick={close}><X size={22} /></button></header>
+    <header className="vw-header"><h2 id="video-workflow-title">{request.media ? '手順の動画を編集' : '動画を手順に追加'}</h2><a href="?guide=1#guide-video-howto" target="_blank" rel="noreferrer">操作マニュアル</a><button type="button" aria-label="動画編集を閉じる" title="閉じる" disabled={saving} onClick={close}><X size={22} /></button></header>
     <ol className="vw-stages">{steps.map((label, index) => <li key={label} aria-current={index === stage ? 'step' : undefined} className={index <= stage ? 'active' : ''}><span>{index < stage ? <Check size={16} /> : index + 1}</span>{label}</li>)}</ol>
     <div className="vw-body" inert={saving}>
       <h3 ref={heading} tabIndex={-1}>{stage + 1}. {steps[stage]}</h3>
       {source && stage === 0 && <div className="vw-source-preview">
-        <video key={source} ref={sourceVideo} src={source} controls playsInline preload="metadata" aria-label="切り取り元の動画" onLoadedMetadata={event => {
+        <video key={source} ref={sourceVideo} src={source} controls playsInline preload="metadata" aria-label="切り取り元の動画"
+          onTimeUpdate={event => setTime(event.currentTarget.currentTime)} onSeeked={event => setTime(event.currentTarget.currentTime)}
+          onLoadedMetadata={event => {
           const duration = event.currentTarget.duration
           if (!Number.isFinite(duration) || duration < .1) { setError('動画の長さを取得できません。MP4など別の形式を選んでください。'); return }
           setEdit(current => current ? { ...current, duration, trimEnd: Math.min(current.trimEnd, duration) } : { duration, trimStart: 0, trimEnd: duration, zoom: 1, focusX: 50, focusY: 50, playbackRate: 1, spotlight: false, caption: '', captionPosition: 'bottom' })
+          event.currentTarget.currentTime = Math.min(time, duration)
           setReady(true); setError('')
         }} onError={() => { setReady(false); setError('動画を読み込めません。MP4など再生できる形式で選び直してください。') }} />
         <p><Film size={16} /><span>{name}</span><strong>{edit ? videoTime(edit.duration) : '読み込み中…'}</strong></p>
       </div>}
-      {edit && stage === 0 && <div className="vw-trim">
-        {(['trimStart', 'trimEnd'] as const).map(field => <div className="vw-trim-row" key={field}>
-          <label>{field === 'trimStart' ? '開始（秒）' : '終了（秒）'}<input aria-label={field === 'trimStart' ? '開始秒' : '終了秒'} type="number" min="0" max={edit.duration} step="0.1" value={Number(edit[field].toFixed(2))} onChange={event => patch({ [field]: Number(event.target.value) })} /></label>
-          <input aria-label={field === 'trimStart' ? '開始位置' : '終了位置'} type="range" min="0" max={edit.duration} step="0.01" value={edit[field]} onChange={event => { patch({ [field]: Number(event.target.value) }); if (sourceVideo.current) sourceVideo.current.currentTime = Number(event.target.value) }} />
-          <button type="button" onClick={() => patch({ [field]: sourceVideo.current?.currentTime ?? 0 })}><Scissors size={16} />ここを{field === 'trimStart' ? '開始' : '終了'}</button>
-        </div>)}
-        <div className="vw-range-summary"><strong>選択範囲 {videoTime(edit.trimStart)} ～ {videoTime(edit.trimEnd)}</strong><span>{videoTime(edit.trimEnd - edit.trimStart)}</span><button type="button" onClick={() => patch({ trimStart: 0, trimEnd: edit.duration })}>全範囲に戻す</button></div>
+      {edit && ready && stage === 0 && <>
+        <VideoTrimTimeline duration={edit.duration} start={edit.trimStart} end={edit.trimEnd} time={time}
+          onChange={(field, value) => patch({ [field]: value })}
+          onSeek={value => { if (sourceVideo.current) { sourceVideo.current.pause(); sourceVideo.current.currentTime = value; setTime(value) } }} />
         {validation && <p role="alert" className="vw-error">{validation}</p>}
-      </div>}
+      </>}
       {edit && stage >= 1 && <div className={`vw-edit-layout ${stage === 2 ? 'vw-confirm-layout' : ''}`}>
-        <div className="vw-preview"><StepVideoPlayer key={`${stage}:${edit.trimStart}:${edit.trimEnd}`} media={media} /><p>{name} / {videoTime((edit.trimEnd - edit.trimStart) / (edit.playbackRate || 1))}</p></div>
+        <div className="vw-preview"><StepVideoPlayer key={`${stage}:${edit.trimStart}:${edit.trimEnd}`} media={media}
+          onFocusPoint={stage === 1 && ((edit.zoom ?? 1) > 1 || edit.spotlight) ? (focusX, focusY) => patch({ focusX, focusY }) : undefined} />
+          <p>{name} / {videoTime((edit.trimEnd - edit.trimStart) / (edit.playbackRate || 1))}</p></div>
         {stage === 1 ? <div className="vw-effects">
           <label>再生速度<select aria-label="再生速度" value={edit.playbackRate ?? 1} onChange={event => patch({ playbackRate: Number(event.target.value) })}><option value="1">標準（1倍）</option><option value="0.75">ゆっくり（0.75倍）</option><option value="0.5">スロー（0.5倍）</option><option value="0.25">スロー（0.25倍）</option><option value="1.5">速く（1.5倍）</option><option value="2">速く（2倍）</option></select></label>
           <label>拡大 {edit.zoom ?? 1}倍<input aria-label="拡大率" type="range" min="1" max="3" step="0.1" value={edit.zoom ?? 1} onChange={event => patch({ zoom: Number(event.target.value) })} /></label>
           <label className="vw-checkbox"><input type="checkbox" checked={edit.spotlight ?? false} onChange={event => patch({ spotlight: event.target.checked })} />スポットを当てる</label>
-          {((edit.zoom ?? 1) > 1 || edit.spotlight) && <><label>注目位置・左右<input aria-label="注目位置・左右" type="range" min="0" max="100" value={edit.focusX ?? 50} onChange={event => patch({ focusX: Number(event.target.value) })} /></label><label>注目位置・上下<input aria-label="注目位置・上下" type="range" min="0" max="100" value={edit.focusY ?? 50} onChange={event => patch({ focusY: Number(event.target.value) })} /></label></>}
+          {((edit.zoom ?? 1) > 1 || edit.spotlight) && <details className="vw-trim-exact"><summary>注目位置を微調整</summary><div><label>左右<input aria-label="注目位置・左右" type="range" min="0" max="100" value={edit.focusX ?? 50} onChange={event => patch({ focusX: Number(event.target.value) })} /></label><label>上下<input aria-label="注目位置・上下" type="range" min="0" max="100" value={edit.focusY ?? 50} onChange={event => patch({ focusY: Number(event.target.value) })} /></label></div></details>}
           <label>挿入する文字<textarea rows={2} maxLength={160} value={edit.caption ?? ''} onChange={event => patch({ caption: event.target.value })} /></label>
           <label>文字の位置<select aria-label="文字の位置" value={edit.captionPosition ?? 'bottom'} onChange={event => patch({ captionPosition: event.target.value as Edit['captionPosition'] })}><option value="top">上</option><option value="center">中央</option><option value="bottom">下</option></select></label>
           <button type="button" onClick={() => patch({ zoom: 1, focusX: 50, focusY: 50, playbackRate: 1, spotlight: false, caption: '', captionPosition: 'bottom' })}>編集効果をリセット</button>

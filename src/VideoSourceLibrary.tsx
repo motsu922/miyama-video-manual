@@ -68,6 +68,7 @@ export default function VideoSourceLibrary({ manual, disabled, onRegister, onRem
           patchJob(job.id, { source, state: 'saving', error: undefined, progress: 100 })
           await callbacks.current.onRegister(manual.id, source)
           patchJob(job.id, { state: 'done' })
+          setSelectedUrl(current => current || source.url)
         } catch (reason) {
           patchJob(job.id, { state: 'error', error: reason instanceof Error ? reason.message : 'アップロードに失敗しました。' })
         }
@@ -120,7 +121,7 @@ export default function VideoSourceLibrary({ manual, disabled, onRegister, onRem
       {previewError && <p role="alert">{previewError}</p>}
       <div className="video-source-actions">
         <label>編集対象<select aria-label="編集対象" value={use ? useKey : 'new'} disabled={disabled || busy} onChange={event => setUseKey(event.target.value)}><option value="new">新しく手順に挿入</option>{uses.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label>
-        <button type="button" disabled={disabled || busy} onClick={() => { preview.current?.pause(); onEdit({ source: selected, ...(use ? { target: use.target, media: use.media } : {}) }) }}><Scissors size={18} />選択した素材を編集</button>
+        <button type="button" disabled={disabled || busy} onClick={() => { preview.current?.pause(); onEdit({ source: selected, ...(use ? { target: use.target, media: use.media } : {}) }) }}><Scissors size={18} />{use ? '手順の動画を編集' : '切り取って手順に追加'}</button>
       </div>
     </div>}
     {compressionJob && <VideoCompressionDialog file={compressionJob.file} onBusyChange={onBusyChange} onClose={() => setCompressionJob(null)} onConfirm={file => {

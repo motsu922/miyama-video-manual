@@ -1,14 +1,13 @@
 import {
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
   ClipboardCheck,
   Copy,
   Eye,
   FileVideo,
   FileSpreadsheet,
-  Folder,
   GitBranch,
   Home,
   Library,
@@ -18,6 +17,7 @@ import {
   LockKeyhole,
   Maximize2,
   MousePointer2,
+  MoreHorizontal,
   PlayCircle,
   Plus,
   Pencil,
@@ -49,11 +49,14 @@ import {
 import { QRCodeSVG } from 'qrcode.react'
 import './App.css'
 import miyamaLogo from './assets/miyama-logo.png'
-import { firebaseProjectId, isFirebaseConfigured } from './firebase'
+import { isFirebaseConfigured } from './firebase'
 import DecisionBranchFields from './DecisionBranchFields'
 import DecisionFlowLabel from './DecisionFlowLabel'
 import DecisionFlowCardContent from './DecisionFlowCardContent'
 import ManualDocumentView from './ManualDocumentView'
+import ManualManagement from './ManualManagement'
+import { getManualReadiness, manualName, matchesManualQuery } from './manualIndex'
+import './AuthoringJourney.css'
 import AuthoringSectionTabs, { type AuthoringSection } from './AuthoringSectionTabs'
 import StepVideoPlayer from './StepVideoPlayer'
 import VideoWorkflowGuide from './VideoWorkflowGuide'
@@ -570,6 +573,12 @@ async function composeAnnotatedImage(pending: PendingInspectionImage) {
 
 function App() {
   const [editorSection, setEditorSection] = useState<AuthoringSection>('flow')
+  const [authoringStage, setAuthoringStage] = useState<'info' | 'content' | 'review'>('info')
+  const [manualOperation, setManualOperation] = useState('')
+  const operationRef = useRef(false)
+  const [saveError, setSaveError] = useState('')
+  const [manualsLoading, setManualsLoading] = useState(isFirebaseConfigured)
+  const [manualsLoadError, setManualsLoadError] = useState(isFirebaseConfigured ? '' : 'Firebase接続設定を確認してください。')
   const editorWorkspaceRef = useRef<HTMLDivElement>(null)
   const [isExcelImportOpen, setIsExcelImportOpen] = useState(false)
   const [manuals, setManuals] = useState(initialManuals)
@@ -643,6 +652,7 @@ function App() {
   const [qrView] = useState(() => new URLSearchParams(window.location.search).get('view'))
   const [hasOpenedQrManual, setHasOpenedQrManual] = useState(false)
   const [dirtyManualIds, setDirtyManualIds] = useState<Set<string>>(new Set())
+  const dirtyIdsRef = useRef(new Set<string>())
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const viewerVideoRef = useRef<HTMLVideoElement | null>(null)
   const viewerStepsRef = useRef<HTMLDivElement | null>(null)
@@ -671,6 +681,7 @@ function App() {
   const decisionUndoStackRef = useRef<DecisionNode[][]>([])
   const isUndoingDecisionRef = useRef(false)
   const pendingManualIdsRef = useRef(new Set<string>())
+  const localOnlyManualIdsRef = useRef(new Set<string>())
   const [firebaseMessage, setFirebaseMessage] = useState(
     isFirebaseConfigured
       ? 'Firebase接続を確認しています'
@@ -696,8 +707,24 @@ function App() {
   selectedManualRef.current = selectedManual
   const hasUnsavedChanges = dirtyManualIds.has(selectedManual.id)
   const hasAnyUnsavedChanges = dirtyManualIds.size > 0
+  const editingBusy = isUploading || Boolean(manualOperation)
+  const readiness = getManualReadiness(selectedManual)
+
+  function startManualOperation(label: string) {
+    if (operationRef.current || isUploading) return false
+    operationRef.current = true
+    setManualOperation(label)
+    setSaveError('')
+    return true
+  }
+
+  function finishManualOperation() {
+    operationRef.current = false
+    setManualOperation('')
+  }
 
   const markManualDirty = (manualId: string) => {
+    dirtyIdsRef.current.add(manualId)
     setDirtyManualIds((current) => {
       if (current.has(manualId)) return current
       return new Set(current).add(manualId)
@@ -705,6 +732,8 @@ function App() {
   }
 
   const markManualSaved = (manualId: string) => {
+    dirtyIdsRef.current.delete(manualId)
+    localOnlyManualIdsRef.current.delete(manualId)
     setDirtyManualIds((current) => {
       if (!current.has(manualId)) return current
       const next = new Set(current)
@@ -720,7 +749,7 @@ function App() {
   }
 
   const changeEditorSection = (section: AuthoringSection) => {
-    if (section === editorSection) return
+    if (section === editorSection || editingBusy) return
     editorWorkspaceRef.current?.querySelectorAll('video').forEach(video => video.pause())
     resumeEditorClipRef.current = false
     setFlowContextMenu(null)
@@ -730,6 +759,7 @@ function App() {
   }
 
   const showLinkedFlowCard = (nodeId: string) => {
+    setAuthoringStage('content')
     changeEditorSection('flow')
     setSelectedDecisionNodeId(nodeId)
     window.requestAnimationFrame(() => {
@@ -791,23 +821,39 @@ function App() {
     nextView: 'home' | 'edit' | 'approval' | 'library' | 'flash' | 'decision' =
       view === 'home' || view === 'guide' ? 'edit' : view,
   ) => {
-    if (isUploading) { setFirebaseMessage('アップロードが完了してから移動してください'); return false }
+    if (editingBusy) return false
     if (manualId === selectedManual.id) {
       setView(nextView)
+      window.scrollTo(0, 0)
       return true
-    }
-    if (
-      hasUnsavedChanges &&
-      !window.confirm(`「${selectedManual.title || '名称未設定'}」に未保存の変更があります。保存せずに移動しますか？`)
-    ) {
-      return false
     }
     setSelectedId(manualId)
     setView(nextView)
+    window.scrollTo(0, 0)
     return true
   }
 
+  const goHome = () => {
+    if (editingBusy) return
+    setView('home')
+    window.scrollTo(0, 0)
+  }
+
+  const setStage = (stage: typeof authoringStage) => {
+    editorWorkspaceRef.current?.querySelectorAll('video').forEach(video => video.pause())
+    resumeEditorClipRef.current = false
+    setConnectingFromNodeId(null)
+    setFlowContextMenu(null)
+    setFlowEdgeMenu(null)
+    setAuthoringStage(stage)
+    window.scrollTo(0, 0)
+  }
+
   const openManualQr = (manualId: string) => {
+    if (manuals.find(manual => manual.id === manualId)?.status !== 'published') {
+      setSaveError('公開後にQRコードを発行できます。')
+      return
+    }
     if (selectManual(manualId, 'library')) {
       setViewerLayout('interactive')
       setPendingQrManualId(manualId)
@@ -1018,15 +1064,19 @@ function App() {
         unsubscribe = subscribeManuals(
           (cloudManuals) => {
             if (!active) return
+            setManualsLoading(false)
+            setManualsLoadError('')
             if (cloudManuals.length > 0) {
               const normalizedCloudManuals = cloudManuals.map(normalizeManual)
               const cloudManualIds = new Set(normalizedCloudManuals.map((manual) => manual.id))
               cloudManualIds.forEach((id) => pendingManualIdsRef.current.delete(id))
+              cloudManualIds.forEach((id) => localOnlyManualIdsRef.current.delete(id))
               setManuals((current) => {
                 const pendingManuals = current.filter(
-                  (manual) => pendingManualIdsRef.current.has(manual.id) && !cloudManualIds.has(manual.id),
+                  (manual) => dirtyIdsRef.current.has(manual.id) || (pendingManualIdsRef.current.has(manual.id) && !cloudManualIds.has(manual.id)),
                 )
-                const mergedManuals = [...pendingManuals, ...normalizedCloudManuals]
+                const localIds = new Set(pendingManuals.map(manual => manual.id))
+                const mergedManuals = [...pendingManuals, ...normalizedCloudManuals.filter(manual => !localIds.has(manual.id))]
                 setSelectedId((selectedId) =>
                   mergedManuals.some((manual) => manual.id === selectedId) ? selectedId : mergedManuals[0].id,
                 )
@@ -1036,7 +1086,7 @@ function App() {
               return
             }
             setManuals((current) => {
-              const pendingManuals = current.filter((manual) => pendingManualIdsRef.current.has(manual.id))
+              const pendingManuals = current.filter((manual) => dirtyIdsRef.current.has(manual.id) || pendingManualIdsRef.current.has(manual.id))
               setSelectedId((selectedId) =>
                 pendingManuals.some((manual) => manual.id === selectedId) ? selectedId : (pendingManuals[0]?.id ?? ''),
               )
@@ -1044,11 +1094,13 @@ function App() {
             })
             setFirebaseMessage('Firebase接続中: 登録されたマニュアルはありません')
           },
-          (message) => active && setFirebaseMessage(message),
+          (message) => { if (active) { setManualsLoading(false); setManualsLoadError(message); setFirebaseMessage(message) } },
         )
       })
       .catch((error) => {
         if (!active) return
+        setManualsLoading(false)
+        setManualsLoadError('Firebaseに接続できません。通信状態を確認して再読み込みしてください。')
         setFirebaseMessage(
           error instanceof Error
             ? `Firebase認証に失敗しました: ${error.message}`
@@ -1064,7 +1116,7 @@ function App() {
 
   useEffect(() => {
     const qrManual = manuals.find((manual) => manual.id === qrManualId)
-    if (hasOpenedQrManual || !qrManual) return
+    if (hasOpenedQrManual || qrManual?.status !== 'published') return
     setSelectedId(qrManual.id)
     setView(qrView === 'decision' || (qrManual.decisionNodes?.length ?? 0) > 0 ? 'decision' : 'library')
     setHasOpenedQrManual(true)
@@ -1078,6 +1130,8 @@ function App() {
     setEditorClipIndex(0)
     setViewerClipIndex(0)
     setViewerLanguage('ja')
+    setAuthoringStage('info')
+    setSaveError('')
     const manual = selectedManualRef.current
     setEditorSection((manual.decisionNodes?.length ?? 0) > 0 || manual.steps.length === 0 ? 'flow' : 'steps')
     const startNodeId = manual.decisionStartNodeId ?? manual.decisionNodes?.[0]?.id ?? null
@@ -1124,53 +1178,7 @@ function App() {
     }
   }, [selectedManual.id])
 
-  const filteredManuals = useMemo(() => {
-    const keyword = query.trim().toLowerCase()
-    if (!keyword) return manuals
-    return manuals.filter((manual) =>
-      [
-        manual.title,
-        manual.workName ?? '',
-        manual.controlNo ?? '',
-        manual.productName ?? '',
-        manual.department,
-        manual.owner,
-        ...manual.tags,
-      ].some((value) =>
-        value.toLowerCase().includes(keyword),
-      ),
-    )
-  }, [manuals, query])
-
-  const recentManuals = useMemo(
-    () => [...filteredManuals].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
-    [filteredManuals],
-  )
-
-  const homeManualGroups = useMemo(() => {
-    const groups = new Map<string, Manual[]>()
-    recentManuals.forEach((manual) => {
-      const department = manual.department.trim() || '部署未設定'
-      groups.set(department, [...(groups.get(department) ?? []), manual])
-    })
-    return [...groups.entries()]
-      .map(([department, departmentManuals]) => ({ department, manuals: departmentManuals }))
-      .sort((left, right) => {
-        if (left.department === '部署未設定') return 1
-        if (right.department === '部署未設定') return -1
-        return left.department.localeCompare(right.department, 'ja')
-      })
-  }, [recentManuals])
-
-  const homeMetrics = useMemo(
-    () => ({
-      total: manuals.length,
-      published: manuals.filter((manual) => manual.status === 'published').length,
-      review: manuals.filter((manual) => manual.status === 'review' || manual.status === 'approved').length,
-      draft: manuals.filter((manual) => manual.status === 'draft').length,
-    }),
-    [manuals],
-  )
+  const filteredManuals = useMemo(() => manuals.filter(manual => matchesManualQuery(manual, query)), [manuals, query])
 
   const activeStep = useMemo(() => {
     return selectedManual.steps.reduce((active, step) => {
@@ -2079,7 +2087,7 @@ function App() {
 
   flowKeyboardHandlerRef.current = (event) => {
     if (videoWorkflow) return
-    if (view !== 'edit' || editorSection !== 'flow') return
+    if (view !== 'edit' || authoringStage !== 'content' || editorSection !== 'flow' || editingBusy) return
     if (event.key === 'Escape' && isDecisionEditorOpen) {
       event.preventDefault()
       closeDecisionEditor()
@@ -2169,15 +2177,17 @@ function App() {
   }
 
   const persistSelectedManual = async () => {
-    const latest = manuals.find((manual) => manual.id === selectedManual.id)
-    if (!latest) return
+    const latest = selectedManualRef.current
+    if (!latest.id || latest.status !== 'draft' || !startManualOperation('保存中…')) return
 
     try {
       await saveManual(latest)
       markManualSaved(latest.id)
       setFirebaseMessage(`Firebase保存完了: ${latest.id}`)
     } catch (error) {
-      setFirebaseMessage(error instanceof Error ? error.message : 'Firebase保存に失敗しました')
+      setSaveError(error instanceof Error ? `保存できませんでした: ${error.message}` : '保存できませんでした。')
+    } finally {
+      finishManualOperation()
     }
   }
 
@@ -2626,24 +2636,23 @@ function App() {
   }
 
   const saveWorkflowManual = async (manual: Manual, message: string) => {
-    pendingManualIdsRef.current.add(manual.id)
-    setManuals((current) => {
-      const exists = current.some((item) => item.id === manual.id)
-      return exists
-        ? current.map((item) => (item.id === manual.id ? manual : item))
-        : [manual, ...current]
-    })
+    if (!manual.id || !startManualOperation('保存中…')) return
     try {
       await saveManual(manual)
+      setManuals(current => current.map(item => item.id === manual.id ? manual : item))
       markManualSaved(manual.id)
       setFirebaseMessage(message)
+      return true
     } catch (error) {
-      setFirebaseMessage(error instanceof Error ? error.message : 'ワークフローの保存に失敗しました')
+      setSaveError(error instanceof Error ? `更新できませんでした: ${error.message}` : '更新できませんでした。')
+      return false
+    } finally {
+      finishManualOperation()
     }
   }
 
   const translateManual = async (targetLanguage: Exclude<ManualLanguage, 'ja'>) => {
-    if (isEditingLocked) return
+    if (isEditingLocked || editingBusy || translatingLanguage) return
 
     setTranslatingLanguage(targetLanguage)
     try {
@@ -2747,6 +2756,10 @@ function App() {
 
   const toggleManualVisibility = async () => {
     const shouldPublish = !isPublished
+    if (shouldPublish && (!readiness.hasName || !readiness.hasContent)) {
+      setSaveError('公開前に作業名と、フローチャートまたはチャプター手順を登録してください。')
+      return
+    }
     if (
       shouldPublish &&
       !window.confirm('承認ワークフローを省略して、この手順書を現場公開しますか？')
@@ -2785,6 +2798,7 @@ function App() {
   }
 
   const beginRevision = async () => {
+    if (!window.confirm('改訂を開始すると、この手順書は再公開するまで下書きになります。よろしいですか？')) return
     const event = createApprovalEvent('revision', selectedManual.owner)
     await saveWorkflowManual(
       {
@@ -2835,8 +2849,7 @@ function App() {
       reviewers: [...selectedManual.reviewers, name],
       updatedAt: new Date().toISOString().slice(0, 10),
     }
-    await saveWorkflowManual(updatedManual, `${name}を承認者に追加しました`)
-    setReviewerName('')
+    if (await saveWorkflowManual(updatedManual, `${name}を承認者に追加しました`)) setReviewerName('')
   }
 
   const completeViewing = async () => {
@@ -2955,8 +2968,8 @@ function App() {
   }
 
   const createManual = () => {
-    if (isUploading) { setFirebaseMessage('アップロードが完了してから作成してください'); return }
-    const id = `M-${Math.floor(1000 + Math.random() * 8999)}`
+    if (editingBusy) return
+    const id = `M-${crypto.randomUUID()}`
     const manual: Manual = {
       id,
       title: '',
@@ -2983,14 +2996,16 @@ function App() {
       inspectionImages: [],
       steps: [],
     }
-    void saveWorkflowManual(manual, '新規マニュアルをFirebaseへ保存しました')
+    markManualDirty(id)
+    localOnlyManualIdsRef.current.add(id)
+    setManuals(current => [manual, ...current])
     setSelectedId(id)
     setView('edit')
+    window.scrollTo(0, 0)
   }
 
   const openExcelImport = () => {
-    if (isUploading) { setFirebaseMessage('アップロードが完了してからインポートしてください'); return }
-    if (hasUnsavedChanges && !window.confirm('編集中の手順書に未保存の変更があります。先に保存せず、インポートを開きますか？')) return
+    if (editingBusy) return
     setIsExcelImportOpen(true)
   }
 
@@ -3003,61 +3018,66 @@ function App() {
     setFirebaseMessage('Excel手順書を新しい下書きとして保存しました。内容を確認してから公開してください。')
   }
 
-  const duplicateManual = async () => {
-    if (isUploading) { setFirebaseMessage('アップロードが完了してから複製してください'); return }
-    const id = `M-${Math.floor(1000 + Math.random() * 8999)}`
+  const duplicateManual = async (original: Manual) => {
+    if (!startManualOperation('複製中…')) return
+    const id = `M-${crypto.randomUUID()}`
     const copiedManual: Manual = {
-      ...selectedManual,
+      ...original,
       id,
-      title: `${selectedManual.title}（複製）`,
+      title: `${manualName(original)}（複製）`,
       status: 'draft',
       version: 'v0.1',
       updatedAt: new Date().toISOString().slice(0, 10),
-      checks: selectedManual.checks.map((check) => ({ ...check, checked: false })),
-      steps: selectedManual.steps.map((step) => ({
+      checks: original.checks.map((check) => ({ ...check, checked: false })),
+      steps: original.steps.map((step) => ({
         ...step,
         inspectionImages: step.inspectionImages?.map((image) => ({ ...image })),
       })),
-      videoClips: selectedManual.videoClips?.map((clip) => ({ ...clip })),
-      manualImages: selectedManual.manualImages?.map((image) => ({ ...image })),
-      decisionNodes: selectedManual.decisionNodes?.map((node) => ({ ...node })),
+      videoClips: original.videoClips?.map((clip) => ({ ...clip })),
+      manualImages: original.manualImages?.map((image) => ({ ...image })),
+      decisionNodes: original.decisionNodes?.map((node) => ({ ...node })),
       approvalHistory: [
         {
           id: `created-${id}`,
           action: 'created',
-          actor: selectedManual.owner,
-          comment: `複製元: ${selectedManual.id}`,
+          actor: original.owner,
+          comment: `複製元: ${original.id}`,
           createdAt: new Date().toISOString(),
         },
       ],
       viewConfirmations: [],
     }
 
-    setManuals((current) => [copiedManual, ...current])
-    setSelectedId(id)
-    setView('edit')
     try {
       await saveManual(copiedManual)
+      setManuals(current => [copiedManual, ...current.filter(item => item.id !== id)])
+      setSelectedId(id)
+      setView('edit')
+      window.scrollTo(0, 0)
       setFirebaseMessage(`複製した下書きを作成しました: ${id}`)
     } catch (error) {
-      setFirebaseMessage(error instanceof Error ? error.message : '複製したマニュアルの保存に失敗しました')
+      setSaveError(error instanceof Error ? `複製できませんでした: ${error.message}` : '複製できませんでした。')
+    } finally {
+      finishManualOperation()
     }
   }
 
-  const removeManual = async () => {
-    if (isUploading) { setFirebaseMessage('アップロードが完了してから削除してください'); return }
-    const shouldDelete = window.confirm(`「${selectedManual.title}」を削除します。元に戻せません。`)
-    if (!shouldDelete) return
+  const removeManual = async (manual: Manual) => {
+    if (editingBusy || !window.confirm(`「${manualName(manual)}」を削除します。${manual.status === 'published' ? ' 現場のQRリンクからも開けなくなります。' : ''} 元に戻せません。`) || !startManualOperation('削除中…')) return
 
     try {
-      await deleteManual(selectedManual.id)
-      const remainingManuals = manuals.filter((manual) => manual.id !== selectedManual.id)
-      setManuals(remainingManuals)
-      setSelectedId(remainingManuals[0]?.id ?? '')
-      setView('edit')
-      setFirebaseMessage(`マニュアルを削除しました: ${selectedManual.id}`)
+      if (!localOnlyManualIdsRef.current.has(manual.id)) await deleteManual(manual.id)
+      localOnlyManualIdsRef.current.delete(manual.id)
+      pendingManualIdsRef.current.delete(manual.id)
+      markManualSaved(manual.id)
+      setManuals(current => current.filter(item => item.id !== manual.id))
+      setSelectedId(current => current === manual.id ? '' : current)
+      setView('home')
+      setFirebaseMessage(`削除しました: ${manualName(manual)}`)
     } catch (error) {
-      setFirebaseMessage(error instanceof Error ? error.message : 'マニュアルの削除に失敗しました')
+      setSaveError(error instanceof Error ? `削除できませんでした: ${error.message}` : '削除できませんでした。')
+    } finally {
+      finishManualOperation()
     }
   }
 
@@ -3187,8 +3207,17 @@ function App() {
   }
 
 
+  const qrManual = qrManualId ? manuals.find(manual => manual.id === qrManualId) : undefined
+  if (qrManualId && (!hasOpenedQrManual || qrManual?.status !== 'published')) return (
+    <main className="qr-unavailable">
+      <img src={miyamaLogo} alt="MIYAMA" />
+      <h1>{manualsLoading ? '手順書を読み込み中…' : '手順書を閲覧できません'}</h1>
+      {!manualsLoading && <p role="status">{manualsLoadError || 'この手順書は公開されていないか、削除されています。'}</p>}
+    </main>
+  )
+
   return (
-    <main className={`app-shell ${isQrViewer ? 'qr-viewer-shell' : ''} ${view === 'home' || view === 'guide' ? 'home-shell' : ''} ${view === 'library' || view === 'decision' ? 'manual-viewer-shell' : ''} ${showDocumentViewer ? 'document-viewer-shell' : ''}`}>
+    <main className={`app-shell ${isQrViewer ? 'qr-viewer-shell' : ''} ${view === 'home' || view === 'guide' ? 'home-shell' : ''} ${view === 'edit' ? 'authoring-shell' : ''} ${view === 'library' || view === 'decision' ? 'manual-viewer-shell' : ''} ${showDocumentViewer ? 'document-viewer-shell' : ''}`}>
       {videoWorkflow && <VideoWorkflowDialog manual={selectedManual} request={videoWorkflow} onClose={() => setVideoWorkflow(null)} onInsert={insertEditedVideo} />}
       <aside className="sidebar" aria-label="WEBマニュアル一覧">
         <div className="brand">
@@ -3199,7 +3228,7 @@ function App() {
         <button
           className={`sidebar-home-action ${view === 'home' ? 'active' : ''}`}
           type="button"
-          onClick={() => setView('home')}
+          onClick={goHome}
         >
           <Home size={18} aria-hidden="true" />
           ホーム
@@ -3208,13 +3237,14 @@ function App() {
         <button
           className={`sidebar-home-action ${view === 'guide' ? 'active' : ''}`}
           type="button"
+          disabled={editingBusy}
           onClick={() => setView('guide')}
         >
           <BookOpen size={18} aria-hidden="true" />
           運用マニュアル
         </button>
 
-        <button className="primary-action" type="button" onClick={createManual}>
+        <button className="primary-action" type="button" disabled={editingBusy} onClick={createManual}>
           <Plus size={18} aria-hidden="true" />
           新規手順書
         </button>
@@ -3247,7 +3277,7 @@ function App() {
                   </span>
                 )}
                 <span className="manual-item-copy">
-                  <strong>{manual.title}</strong>
+                  <strong>{manualName(manual)}</strong>
                   <small>
                     {manual.department} / {statusLabels[manual.status]}
                   </small>
@@ -3263,7 +3293,7 @@ function App() {
                   <Eye size={13} aria-hidden="true" />
                   閲覧
                 </button>
-                <button type="button" onClick={() => openManualQr(manual.id)}>
+                <button type="button" disabled={editingBusy || manual.status !== 'published'} title={manual.status === 'published' ? 'QR発行' : '公開後にQR発行できます'} onClick={() => openManualQr(manual.id)}>
                   <QrCode size={13} aria-hidden="true" />
                   QR発行
                 </button>
@@ -3278,8 +3308,7 @@ function App() {
           <header className="home-topbar">
             <div>
               <p className="eyebrow">ミヤマ工業　WEBマニュアル</p>
-              <h1>手順書ホーム</h1>
-              <p>作業を選んで閲覧するか、手順書の作成・改訂を開始します。</p>
+              <h1>手順書一覧</h1>
             </div>
             <div className="home-topbar-actions">
               <button className="home-guide-button" type="button" onClick={openExcelImport}>
@@ -3289,7 +3318,7 @@ function App() {
                 <BookOpen size={18} aria-hidden="true" />
                 運用マニュアル
               </button>
-              <button className="home-create-button" type="button" onClick={createManual}>
+              <button className="home-create-button" type="button" disabled={editingBusy} onClick={createManual}>
                 <Plus size={18} aria-hidden="true" />
                 新規手順書
               </button>
@@ -3308,57 +3337,45 @@ function App() {
             </div>
           </header>
         ) : (
-          <header className="topbar">
+          <header className={`topbar ${view === 'edit' ? 'authoring-topbar' : ''}`}>
             <div>
-              <button className="topbar-home-button" type="button" onClick={() => setView('home')}>
+              <button className="topbar-home-button" type="button" disabled={editingBusy} onClick={goHome}>
                 <ArrowLeft size={17} aria-hidden="true" />
                 手順書ホームへ
               </button>
-              <p className="eyebrow">Firebase project: {firebaseProjectId}</p>
               <div className="manual-title-row">
-                <h1>{selectedManual.title || '名称未設定の手順書'}</h1>
-                {decisionNodes.length > 0 && <span className="abnormal-badge">フローチャート</span>}
+                <h1>{manualName(selectedManual)}</h1>
+                <span className={`manager-badge ${selectedManual.status}`}>{statusLabels[selectedManual.status]}</span>
               </div>
             </div>
             <div className="manual-actions">
-              {!isPublished && (
-                <button
-                  className="visibility-toggle-button to-published"
-                  type="button"
-                  onClick={() => void toggleManualVisibility()}
-                >
-                  <Eye size={17} aria-hidden="true" />
-                  公開に切替
-                </button>
-              )}
-              <button
+              {view === 'edit' && !isEditingLocked && <button
                 className={`manual-save-button ${hasUnsavedChanges ? 'needs-save' : ''}`}
-                disabled={isEditingLocked}
+                disabled={editingBusy}
                 type="button"
                 onClick={persistSelectedManual}
               >
                 <Save size={17} aria-hidden="true" />
                 手順書を保存
-              </button>
-              <span className={`top-save-status ${hasUnsavedChanges ? 'unsaved' : 'saved'}`} aria-live="polite">
-                {hasUnsavedChanges ? '未保存' : '保存済み'}
-              </span>
-              {isPublished && (
-                <button className="revision-button" type="button" onClick={beginRevision}>
+              </button>}
+              {selectedManual.id && <span className={`top-save-status ${hasUnsavedChanges ? 'unsaved' : 'saved'}`} aria-live="polite">
+                {manualOperation || (isUploading ? '動画・資料の処理中…' : hasUnsavedChanges ? '未保存' : '保存済み')}
+              </span>}
+              {view === 'edit' && isPublished && (
+                <button className="revision-button" type="button" disabled={editingBusy} onClick={beginRevision}>
                   <RotateCcw size={17} aria-hidden="true" />
                   改訂を開始
                 </button>
               )}
-              <button className="duplicate-button" type="button" onClick={duplicateManual}>
-                <Copy size={17} aria-hidden="true" />
-                複製
-              </button>
-              <button className="delete-button" type="button" onClick={removeManual}>
-                <Trash2 size={17} aria-hidden="true" />
-                削除
-              </button>
+              <details className="manual-action-menu">
+                <summary aria-label="その他の操作" title="その他の操作"><MoreHorizontal size={20} aria-hidden="true" /></summary>
+                <div>
+                  <button type="button" disabled={editingBusy} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); void duplicateManual(selectedManual) }}><Copy size={16} />複製</button>
+                  <button type="button" disabled={editingBusy} className="danger" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); void removeManual(selectedManual) }}><Trash2 size={16} />削除</button>
+                </div>
+              </details>
             </div>
-            <nav className="view-tabs" aria-label="表示切り替え">
+            <nav className="view-tabs" aria-label="表示切り替え" inert={editingBusy}>
               <button className={view === 'edit' ? 'selected' : ''} onClick={() => setView('edit')}>
                 <FileVideo size={17} aria-hidden="true" />
                 作成
@@ -3394,12 +3411,13 @@ function App() {
             </nav>
           </header>
         )}
+        {saveError && <p className="manager-alert" role="alert">{saveError}</p>}
 
         {(view === 'library' || view === 'decision') && (
           <header className="viewer-language-header" ref={viewerLanguageHeaderRef}>
             <div className="viewer-language-title">
               {!isQrViewer && (
-                <button type="button" onClick={() => setView('home')}>
+                <button type="button" onClick={goHome}>
                   <ArrowLeft size={16} aria-hidden="true" />
                   一覧
                 </button>
@@ -3445,133 +3463,14 @@ function App() {
           </header>
         )}
 
-        {view === 'home' && (
-          <div className="home-view">
-            <section className="home-metrics" aria-label="手順書の登録状況">
-              <div>
-                <span>すべて</span>
-                <strong>{homeMetrics.total}</strong>
-              </div>
-              <div>
-                <span>公開中</span>
-                <strong>{homeMetrics.published}</strong>
-              </div>
-              <div>
-                <span>確認・承認中</span>
-                <strong>{homeMetrics.review}</strong>
-              </div>
-              <div>
-                <span>作成・改訂中</span>
-                <strong>{homeMetrics.draft}</strong>
-              </div>
-            </section>
-
-            <section className="home-library" aria-labelledby="home-library-title">
-              <header>
-                <div>
-                  <p className="eyebrow">手順書一覧</p>
-                  <h2 id="home-library-title">作業を選択</h2>
-                </div>
-                <label className="home-search-box">
-                  <Search size={18} aria-hidden="true" />
-                  <input
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="作業名、整理No、品名、部署で検索"
-                  />
-                </label>
-              </header>
-
-              {recentManuals.length > 0 ? (
-                <div className="home-department-groups">
-                  {homeManualGroups.map((group, groupIndex) => (
-                    <details
-                      className="home-department-folder"
-                      key={group.department}
-                      open={query.trim().length > 0 || groupIndex === 0}
-                    >
-                      <summary>
-                        <span className="home-folder-icon" aria-hidden="true">
-                          <Folder size={20} />
-                        </span>
-                        <strong>{group.department}</strong>
-                        <small>{group.manuals.length} 件</small>
-                        <ChevronDown className="home-folder-chevron" size={19} aria-hidden="true" />
-                      </summary>
-                      <div className="home-manual-grid">
-                        {group.manuals.map((manual) => (
-                          <article className="home-manual-card" key={manual.id}>
-                            <div className="home-manual-preview">
-                              {manual.thumbnail ? (
-                                <img src={manual.thumbnail} alt="" />
-                              ) : (
-                                <span aria-hidden="true">
-                                  <GitBranch size={34} />
-                                </span>
-                              )}
-                              <b className={`home-status status-${manual.status}`}>{statusLabels[manual.status]}</b>
-                            </div>
-                            <div className="home-manual-content">
-                              <div>
-                                <h3>{manual.title || manual.workName || '名称未設定の手順書'}</h3>
-                                <p>{manual.productName || '品名未設定'}</p>
-                              </div>
-                              <dl>
-                                <div>
-                                  <dt>整理No</dt>
-                                  <dd>{manual.controlNo || '-'}</dd>
-                                </div>
-                                <div>
-                                  <dt>部署</dt>
-                                  <dd>{manual.department || '-'}</dd>
-                                </div>
-                                <div>
-                                  <dt>更新日</dt>
-                                  <dd>{manual.updatedAt || '-'}</dd>
-                                </div>
-                              </dl>
-                              <div className="home-manual-actions">
-                                <button type="button" onClick={() => selectManual(manual.id, 'edit')}>
-                                  <FileVideo size={17} aria-hidden="true" />
-                                  編集
-                                </button>
-                                <button
-                                  className="primary-view"
-                                  type="button"
-                                  onClick={() =>
-                                    selectManual(
-                                      manual.id,
-                                      (manual.decisionNodes?.length ?? 0) > 0 ? 'decision' : 'library',
-                                    )
-                                  }
-                                >
-                                  <Eye size={17} aria-hidden="true" />
-                                  閲覧
-                                </button>
-                              </div>
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    </details>
-                  ))}
-                </div>
-              ) : (
-                <div className="home-empty-state">
-                  <GitBranch size={36} aria-hidden="true" />
-                  <h2>{manuals.length > 0 ? '条件に一致する手順書がありません' : '最初の手順書を作成します'}</h2>
-                  <p>{manuals.length > 0 ? '検索条件を変えてください。' : 'フローチャートに作業と判断を並べて作成できます。'}</p>
-                  {manuals.length === 0 && (
-                    <button type="button" onClick={createManual}>
-                      <Plus size={18} aria-hidden="true" />
-                      新規手順書
-                    </button>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
+        <div hidden={view !== 'home'}><ManualManagement manuals={manuals} dirty={dirtyManualIds} statusLabels={statusLabels}
+          loading={manualsLoading} loadError={manualsLoadError} busy={editingBusy} onCreate={createManual}
+          onEdit={manual => selectManual(manual.id, 'edit')}
+          onView={manual => selectManual(manual.id, manual.decisionNodes?.length ? 'decision' : 'library')}
+          onQr={manual => openManualQr(manual.id)}
+          onDuplicate={manual => void duplicateManual(manual)}
+          onRemove={manual => void removeManual(manual)}
+        /></div>
 
         {view === 'guide' && (
           <div className="guide-view">
@@ -3614,14 +3513,14 @@ function App() {
                 <span>4</span>
                 <div>
                   <h3>内容を確認して公開</h3>
-                  <p>「閲覧」または「フロー閲覧」で現場表示を確認し、「公開に切替」を押します。</p>
+                  <p>「確認・保存」でプレビューを開き、現場表示を確認します。「作成」に戻り「公開に切替」を押します。</p>
                 </div>
               </li>
               <li>
                 <span>5</span>
                 <div>
                   <h3>QRコードを現場へ掲示</h3>
-                  <p>公開した手順書のQRコードを印刷し、対象設備や作業場所へ掲示します。</p>
+                  <p>一覧の部署フォルダで公開した手順書の「QR発行」を押します。QRコードを印刷し、対象設備や作業場所へ掲示します。</p>
                 </div>
               </li>
             </ol>
@@ -3635,13 +3534,13 @@ function App() {
               <ol className="guide-instructions">
                 <li>
                   <h3>基本情報を入力し、白紙のフローにカードを置く</h3>
-                  <p>「新規手順書」で作業名・整理No・品名・部署を登録し、基本情報の下の「フローチャート作成」タブを選びます。「フローチャートで作成」の上部にある「作業」「判断」「完了」を押して、必要なカードを追加します。白紙部分を右クリックしてカードを置くこともできます。</p>
+                  <p>「新規手順書」で作業名・整理No・品名・部署を入力し、「内容作成へ」を押します。「フローチャート作成」で最初の作業か判断を追加します。上の「作業」「判断」「完了」や、白紙部分の右クリックからもカードを追加できます。</p>
                   <p><strong>作業:</strong> 実施すること（例: 外観を確認する）。<strong>判断:</strong> 進み先を選ぶ条件（例: 判定結果は？）。<strong>完了:</strong> その経路の終わり（例: 確認完了）。</p>
                 </li>
                 <li>
                   <h3>カードを1回クリックして内容を編集する</h3>
                   <p>「移動」モードでカードをクリックすると編集画面が開きます。「表示内容」には短い作業名、「現場への指示」には実施方法・注意点・確認事項を入力し、「確定」を押します。未確定のテキスト変更を取り消すときは「戻す」を押します。</p>
-                  <p>写真は「資料追加」から登録します。動画は「手順作成」の「動画素材」で素材を選び、「選択した素材を編集」から編集して、挿入先にこのカードを選びます。添付済みのカードには添付マークが付きます。カードのドラッグは位置の移動で、編集画面は開きません。</p>
+                  <p>写真は「資料追加」から登録します。動画は「手順作成」の「動画素材」で素材を選び、「切り取って手順に追加」から編集して、挿入先にこのカードを選びます。添付済みのカードには添付マークが付きます。カードのドラッグは位置の移動で、編集画面は開きません。</p>
                 </li>
                 <li>
                   <h3>開始地点を決め、カードを順番につなぐ</h3>
@@ -3661,7 +3560,7 @@ function App() {
                 </li>
                 <li>
                   <h3>保存して、すべての経路を試す</h3>
-                  <p>画面上部の「手順書を保存」を押します。「フロー閲覧」で開始地点から選択肢を押し、写真・指示・進み先を確認します。1つの経路だけでなく、すべての分岐が完了まで進めるかを確認してから「公開に切替」を押してください。</p>
+                  <p>「確認・保存」で下書きを保存し、プレビューで開始地点から選択肢を押して写真・指示・進み先を確認します。すべての分岐が完了まで進めるかを確認してから「公開に切替」を押してください。</p>
                 </li>
               </ol>
               <div className="guide-worked-example">
@@ -3685,7 +3584,7 @@ function App() {
               <ol className="guide-instructions">
                 <li>
                   <h3>作業動画を登録して再生する</h3>
-                  <p>基本情報の下の「手順作成」タブを選びます。「動画素材」に複数の動画を登録し、素材を選択して「選択した素材を編集」を押します。必要な場面を切り取り、挿入先を「新しい手順を作成」にすると、動画付きのチャプター手順を作れます。</p>
+                  <p>「内容作成」の「手順作成」タブを選びます。「動画素材」に動画を登録し、素材を選択して「切り取って手順に追加」を押します。必要な場面を切り取り、挿入先を「新しい手順を作成」にすると、動画付きのチャプター手順を作れます。</p>
                 </li>
                 <li>
                   <h3>文章や写真だけの手順を追加する</h3>
@@ -3773,8 +3672,15 @@ function App() {
         )}
 
         {view === 'edit' && (
-          <div className="editor-workspace" ref={editorWorkspaceRef}>
-            <section className={`form-panel ${isEditingLocked ? 'locked-panel' : ''}`}>
+          <div className="editor-workspace" ref={editorWorkspaceRef} inert={Boolean(manualOperation)}>
+            <nav className="authoring-journey" aria-label="作成の進行">
+              {([['info', '基本情報'], ['content', '内容作成'], ['review', '確認・保存']] as const).map(([stage, label], index) =>
+                <button key={stage} type="button" aria-current={authoringStage === stage ? 'step' : undefined} disabled={editingBusy} onClick={() => setStage(stage)}>
+                  <span>{index + 1}</span>{label}
+                </button>
+              )}
+            </nav>
+              {authoringStage === 'info' && <section className={`form-panel ${isEditingLocked ? 'locked-panel' : ''}`}>
               {isEditingLocked && (
                 <div className="locked-note">
                   <span>
@@ -3803,7 +3709,8 @@ function App() {
                 <label>
                   作業名
                   <input
-                    value={selectedManual.workName ?? selectedManual.title}
+                    value={selectedManual.workName || selectedManual.title}
+                    placeholder="例：始業前の設備点検"
                     onChange={(event) =>
                       updateManual({ workName: event.target.value, title: event.target.value })
                     }
@@ -3826,18 +3733,15 @@ function App() {
               </div>
               <div className="field-row three-fields">
                 <label>
-                  タイトル
-                  <input
-                    value={selectedManual.title}
-                    onChange={(event) => updateManual({ title: event.target.value })}
-                  />
-                </label>
-                <label>
                   部署
                   <input
                     value={selectedManual.department}
+                    list="registered-manual-departments"
                     onChange={(event) => updateManual({ department: event.target.value })}
                   />
+                  <datalist id="registered-manual-departments">
+                    {[...new Set(manuals.map(manual => manual.department?.trim()).filter(Boolean))].sort().map(department => <option key={department} value={department} />)}
+                  </datalist>
                 </label>
                 <label>
                   作成者
@@ -3847,6 +3751,12 @@ function App() {
                   />
                 </label>
               </div>
+              <details className="authoring-optional">
+                <summary>表示タイトル・タグ・多言語設定</summary>
+              <label>
+                表示タイトル
+                <input value={selectedManual.title} onChange={event => updateManual({ title: event.target.value })} />
+              </label>
               <label>
                 タグ
                 <input
@@ -3893,9 +3803,14 @@ function App() {
                   </span>
                 </div>
               </section>
+              </details>
               </fieldset>
-            </section>
+              <div className="authoring-next">
+                <button className="authoring-primary" type="button" disabled={editingBusy} onClick={() => setStage('content')}>内容作成へ<ArrowRight size={17} /></button>
+              </div>
+            </section>}
 
+            <div className="authoring-content" hidden={authoringStage !== 'content'}>
             <AuthoringSectionTabs value={editorSection} onChange={changeEditorSection} nodeCount={decisionNodes.length} stepCount={selectedManual.steps.length} />
             <div id="authoring-flow-panel" role="tabpanel" aria-labelledby="authoring-flow-tab" hidden={editorSection !== 'flow'}>
             <section className={`decision-authoring ${isEditingLocked ? 'locked-panel' : ''}`}>
@@ -3905,6 +3820,16 @@ function App() {
                     <h2>フローチャートで作成</h2>
                   </div>
                 </header>
+                {!decisionNodes.length && !isEditingLocked && <div className="authoring-start">
+                  <button className="authoring-primary" type="button" onClick={() => addDecisionNode('action')}><Plus size={17} />最初の作業を追加</button>
+                  <button type="button" onClick={() => addDecisionNode('question')}><GitBranch size={17} />最初の判断を追加</button>
+                </div>}
+                {editingDecisionNode?.type === 'action' && !editingDecisionNode.nextNodeId && !isEditingLocked && flowTool === 'select' && <div className="authoring-start">
+                  <span>{editingDecisionNode.title || '名称未設定'}</span>
+                  <button type="button" onClick={() => addDecisionNode('action', { nodeId: editingDecisionNode.id, field: 'nextNodeId' })}><Plus size={17} />次の作業を追加</button>
+                  <button type="button" onClick={() => addDecisionNode('question', { nodeId: editingDecisionNode.id, field: 'nextNodeId' })}><GitBranch size={17} />次の判断を追加</button>
+                  <button type="button" onClick={() => addDecisionNode('end', { nodeId: editingDecisionNode.id, field: 'nextNodeId' })}><CheckCircle2 size={17} />完了をつなぐ</button>
+                </div>}
                 <details className="decision-advanced-tools">
                   <summary>応用: 複数の作業をまとめて連結</summary>
                   <section className="decision-chain-builder" aria-label="連続する作業の一括登録">
@@ -4867,11 +4792,36 @@ function App() {
               </fieldset>
             </section>
             </div>
+              <div className="authoring-next">
+                <button type="button" disabled={editingBusy} onClick={() => setStage('info')}><ArrowLeft size={17} />基本情報へ</button>
+                <button className="authoring-primary" type="button" disabled={editingBusy} onClick={() => setStage('review')}>確認・保存へ<ArrowRight size={17} /></button>
+              </div>
+            </div>
+            {authoringStage === 'review' && <section className="form-panel authoring-review">
+              <h2>確認・保存</h2>
+              <dl>
+                <dt>作業名</dt><dd>{readiness.hasName ? manualName(selectedManual) : '未入力'}</dd>
+                <dt>部署・整理No</dt><dd>{[selectedManual.department, selectedManual.controlNo].filter(Boolean).join(' / ') || '未設定'}</dd>
+                <dt>登録内容</dt><dd>フローチャート {decisionNodes.length} カード / チャプター {selectedManual.steps.length} 手順</dd>
+                <dt>公開状態</dt><dd>{statusLabels[selectedManual.status]}</dd>
+              </dl>
+              {(!readiness.hasName || !readiness.hasContent) && !isPublished && <p role="status" className="authoring-missing">
+                公開前に{[!readiness.hasName && '作業名', !readiness.hasContent && 'フローチャートまたはチャプター手順'].filter(Boolean).join('と')}を登録してください。
+              </p>}
+              <div className="authoring-next">
+                <button type="button" onClick={() => setStage('content')}><ArrowLeft size={17} />内容作成へ</button>
+                <button type="button" disabled={!readiness.hasContent || editingBusy} onClick={() => { setViewerLayout('interactive'); selectManual(selectedManual.id, decisionNodes.length ? 'decision' : 'library') }}><Eye size={17} />プレビュー</button>
+                {!isPublished && <button type="button" onClick={() => selectManual(selectedManual.id, 'approval')}><ShieldCheck size={17} />承認手続き</button>}
+                {!isEditingLocked && <button type="button" disabled={editingBusy} onClick={() => void persistSelectedManual()}><Save size={17} />下書き保存</button>}
+                {!isPublished && <button className="authoring-primary" type="button" disabled={!readiness.hasName || !readiness.hasContent || editingBusy} onClick={() => void toggleManualVisibility()}><Eye size={17} />公開に切替</button>}
+                {isPublished && <button type="button" onClick={() => openManualQr(selectedManual.id)}><QrCode size={17} />QR発行</button>}
+              </div>
+            </section>}
           </div>
         )}
 
         {view === 'approval' && (
-          <div className="approval-grid">
+          <div className="approval-grid" inert={editingBusy}>
             <section className="status-panel simple-workflow">
               <div>
                 <p className="eyebrow">公開ワークフロー</p>
@@ -5241,9 +5191,9 @@ function App() {
                       ? '現場で読み取ると、スマホで手順フローを直接開けます。'
                       : '現場で読み取ると、このマニュアルの閲覧画面を直接開きます。'}
                   </p>
-                  {!isPublished && <span className="qr-draft-note">公開前のマニュアルです</span>}
+                  {!isPublished && <span className="qr-draft-note">公開後にQRコードを発行できます</span>}
                 </div>
-                <QRCodeSVG
+                {isPublished && <QRCodeSVG
                   aria-label={`${selectedManual.title}を開くQRコード`}
                   bgColor="#ffffff"
                   className="manual-qr-code"
@@ -5252,8 +5202,8 @@ function App() {
                   marginSize={2}
                   size={164}
                   value={manualQrUrl}
-                />
-                <div className="manual-qr-actions">
+                />}
+                {isPublished && <div className="manual-qr-actions">
                   <button type="button" onClick={copyManualQrLink}>
                     <Copy size={16} aria-hidden="true" />
                     リンクをコピー
@@ -5262,7 +5212,7 @@ function App() {
                     <Printer size={16} aria-hidden="true" />
                     QRコードを印刷
                   </button>
-                </div>
+                </div>}
                 <small>整理No: {selectedManual.controlNo ?? '未設定'}</small>
               </section>
             </aside>

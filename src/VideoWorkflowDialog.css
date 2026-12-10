@@ -28,10 +28,30 @@
 .vw-source-preview>p { display:flex; align-items:center; gap:8px; font-size:12px; margin:6px 0; }
 .vw-source-preview>p>span { overflow-wrap:anywhere; flex:1; min-width:0; }
 .vw-trim { margin-top:18px; display:grid; gap:14px; }
-.vw-trim-row { display:grid; grid-template-columns:110px minmax(60px,1fr) auto; gap:16px; align-items:end; }
-.vw-trim-row>input { align-self:center; }
-.vw-range-summary { display:flex; gap:12px; flex-wrap:wrap; align-items:center; padding:10px 0; border-top:1px solid #dce3ea; font-size:13px; }
+.vw-range-summary { display:flex; gap:12px; flex-wrap:wrap; align-items:center; font-size:13px; }
 .vw-range-summary>button { margin-left:auto; }
+.vw-range-summary output, .vw-playhead-row { font-variant-numeric:tabular-nums; }
+.vw-timeline { height:43px; position:relative; margin-inline:14px; }
+.vw-timeline-track { position:absolute; inset:0; top:13px; height:16px; border-radius:4px; cursor:pointer; background:linear-gradient(to right,#dfe6ec 0 var(--trim-start),#39837b var(--trim-start) var(--trim-end),#dfe6ec var(--trim-end) 100%); }
+.vw-timeline-playhead { position:absolute; top:8px; bottom:8px; width:2px; left:var(--playhead); background:#172333; pointer-events:none; }
+.video-workflow .vw-timeline input { position:absolute; inset:0 -14px; width:calc(100% + 28px); height:100%; appearance:none; background:none; border:0; padding:0; margin:0; pointer-events:none; }
+.vw-timeline input::-webkit-slider-runnable-track { background:transparent; }
+.vw-timeline input::-moz-range-track { background:transparent; }
+.vw-timeline input::-webkit-slider-thumb { appearance:none; width:28px; height:34px; border:2px solid white; border-radius:5px; background:#205ac4; box-shadow:0 0 0 1px #205ac4; pointer-events:auto; cursor:ew-resize; }
+.vw-timeline input::-moz-range-thumb { width:24px; height:30px; border:2px solid white; border-radius:5px; background:#205ac4; box-shadow:0 0 0 1px #205ac4; pointer-events:auto; cursor:ew-resize; }
+.vw-timeline input:focus { z-index:2; }
+.vw-timeline .vw-trim-end::-webkit-slider-thumb { background:#196451; box-shadow:0 0 0 1px #196451; }
+.vw-timeline .vw-trim-end::-moz-range-thumb { background:#196451; box-shadow:0 0 0 1px #196451; }
+.vw-playhead-row { display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; color:#43556a; font-size:12px; }
+.vw-playhead-row input { margin:0; }
+.vw-trim-markers { display:flex; flex-wrap:wrap; gap:8px; }
+.vw-trim-exact { font-size:13px; border-top:1px solid #dce3ea; padding-top:9px; }
+.vw-trim-exact summary { cursor:pointer; font-weight:700; }
+.vw-trim-exact > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:8px; gap:10px; }
+.step-video-focus-surface { position:absolute; inset:0; cursor:crosshair; touch-action:none; }
+.step-video-focus-surface span { position:absolute; width:26px; height:26px; transform:translate(-50%,-50%); border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px #172333; pointer-events:none; }
+.step-video-focus-surface span::before, .step-video-focus-surface span::after { content:''; position:absolute; inset:50% auto auto 50%; transform:translate(-50%,-50%); background:#fff; width:10px; height:2px; }
+.step-video-focus-surface span::after { width:2px; height:10px; }
 .vw-edit-layout { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(230px,1fr); gap:24px; align-items:start; }
 .vw-preview { min-width:0; position:sticky; top:0; }
 .vw-preview>p { font-size:12px; overflow-wrap:anywhere; color:#526174; }
@@ -57,8 +77,8 @@
  .vw-stages li { flex-direction:column; gap:4px; text-align:center; font-size:11px; }
  .vw-source-select, .vw-edit-layout { grid-template-columns:minmax(0,1fr); gap:14px; }
  .vw-preview { position:static; }
- .vw-trim-row { grid-template-columns:85px minmax(40px,1fr); gap:8px; }
- .vw-trim-row>button { grid-column:1/-1; }
+ .vw-edit-layout:not(.vw-confirm-layout) .vw-preview { position:sticky; top:0; z-index:2; background:white; }
+ .vw-edit-layout:not(.vw-confirm-layout) .step-video-picture { max-height:26dvh; }
  .vw-range-summary { font-size:12px; }
  .vw-range-summary>button { margin-left:0; }
  .vw-source-preview>video { max-height:30dvh; }

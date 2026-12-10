@@ -73,6 +73,7 @@ try {
   const handle = await fs.open(fixture, 'w')
   try { await handle.write(bytes); await handle.write(header); await handle.truncate(targetSize) } finally { await handle.close() }
   await page.locator('.manual-list').getByRole('button', { name: '編集', exact: true }).click()
+  await page.getByRole('button', { name: '内容作成へ', exact: true }).click()
   await page.getByRole('tab', { name: '手順作成', exact: true }).click()
   await page.getByLabel('動画素材ファイル', { exact: true }).setInputFiles(fixture)
   const openCompression = page.getByRole('button', { name: filename + 'を圧縮', exact: true })

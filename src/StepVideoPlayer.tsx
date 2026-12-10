@@ -1,10 +1,10 @@
 import { Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import type { DecisionNodeMedia } from './types'
 import { videoTime } from './videoWorkflow'
 import './StepVideoPlayer.css'
 
-export default function StepVideoPlayer({ media }: { media: DecisionNodeMedia }) {
+export default function StepVideoPlayer({ media, onFocusPoint }: { media: DecisionNodeMedia; onFocusPoint?: (x: number, y: number) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const [time, setTime] = useState(0)
@@ -15,6 +15,12 @@ export default function StepVideoPlayer({ media }: { media: DecisionNodeMedia })
   const edit = media.videoEdit
   const start = edit?.trimStart ?? 0
   const end = edit?.trimEnd || duration
+  const moveFocus = (event: PointerEvent<HTMLDivElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return
+    const percent = (value: number) => Math.min(100, Math.max(0, Math.round(value * 100)))
+    onFocusPoint?.(percent((event.clientX - bounds.left) / bounds.width), percent((event.clientY - bounds.top) / bounds.height))
+  }
   useEffect(() => {
     const element = video.current
     if (!element) return
@@ -48,6 +54,11 @@ export default function StepVideoPlayer({ media }: { media: DecisionNodeMedia })
         onError={() => setError('動画を読み込めません。接続・形式を確認してください。')} />
       {edit?.spotlight && <div className="step-video-spotlight" style={{ background: `radial-gradient(circle at ${edit.focusX ?? 50}% ${edit.focusY ?? 50}%, transparent 0 16%, rgba(0,0,0,.65) 35%)` }} />}
       {edit?.caption && <div className={`step-video-caption ${edit.captionPosition ?? 'bottom'}`}>{edit.caption}</div>}
+      {onFocusPoint && <div className="step-video-focus-surface"
+        onPointerDown={event => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); moveFocus(event) }}
+        onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveFocus(event) }}>
+        <span style={{ left: `${edit?.focusX ?? 50}%`, top: `${edit?.focusY ?? 50}%` }} aria-hidden="true" />
+      </div>}
     </div>
     <div className="step-video-controls">
       <button type="button" aria-label={playing ? '動画を一時停止' : '動画を再生'} title={playing ? '一時停止' : '再生'} onClick={() => void togglePlay()}><span>{playing ? <Pause size={18} /> : <Play size={18} />}</span></button>
