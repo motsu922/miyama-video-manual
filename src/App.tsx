@@ -53,6 +53,8 @@ import DecisionBranchFields from './DecisionBranchFields'
 import DecisionFlowLabel from './DecisionFlowLabel'
 import DecisionFlowCardContent from './DecisionFlowCardContent'
 import ManualDocumentView from './ManualDocumentView'
+import { WorkNotesFields, WorkNotesView } from './WorkNotes'
+import { applyWorkNotesToNodes, applyWorkNotesToStep, normalizeWorkNotes, notesForNode } from './workNotesFields'
 import { ManualQrDialog, ManualVideoDialog, type ViewerVideoRequest } from './ManualViewerDialogs'
 import ManualManagement from './ManualManagement'
 import { getManualReadiness, manualName, matchesManualQuery } from './manualIndex'
@@ -80,7 +82,7 @@ import {
   uploadManualImage,
 } from './manualRepository'
 import { translateManualContent } from './translationRepository'
-import type { ApprovalEvent, ApprovalStatus, DecisionNode, DecisionNodeType, FlashTestResult, InspectionImage, InspectionImageKind, Manual, ManualImage, ManualLanguage, ReviewCheck, Step, VideoClip, VideoSource } from './types'
+import type { ApprovalEvent, ApprovalStatus, DecisionNode, DecisionNodeType, FlashTestResult, InspectionImage, InspectionImageKind, Manual, ManualImage, ManualLanguage, ReviewCheck, Step, VideoClip, VideoSource, WorkNotes } from './types'
 
 const ExcelManualImportDialog = lazy(() => import('./ExcelManualImportDialog'))
 
@@ -680,7 +682,7 @@ function App() {
   } | null>(null)
   const suppressFlowClickRef = useRef(false)
   const decisionSyncSessionsRef = useRef(new Map<string, { targetIds: string[]; propagate: boolean }>())
-  const decisionUndoStackRef = useRef<DecisionNode[][]>([])
+  const decisionUndoStackRef = useRef<Array<{ nodes: DecisionNode[]; stepNotes: Map<number, WorkNotes | undefined> }>>([])
   const isUndoingDecisionRef = useRef(false)
   const pendingManualIdsRef = useRef(new Set<string>())
   const localOnlyManualIdsRef = useRef(new Set<string>())
@@ -1279,9 +1281,17 @@ function App() {
 
   const updateManual = (patch: Partial<Manual>) => {
     if (patch.decisionNodes && !isUndoingDecisionRef.current) {
+      const stepNotes = new Map<number, WorkNotes | undefined>()
+      if (patch.steps) {
+        const nextSteps = new Map(patch.steps.map(step => [step.id, step]))
+        selectedManual.steps.forEach(step => {
+          const next = nextSteps.get(step.id)
+          if (next && next.workNotes !== step.workNotes) stepNotes.set(step.id, step.workNotes)
+        })
+      }
       decisionUndoStackRef.current = [
         ...decisionUndoStackRef.current.slice(-99),
-        JSON.parse(JSON.stringify(decisionNodes)) as DecisionNode[],
+        { nodes: decisionNodes, stepNotes },
       ]
     }
     markManualDirty(selectedManual.id)
@@ -1295,10 +1305,15 @@ function App() {
   }
 
   const undoDecisionChange = () => {
-    const previousNodes = decisionUndoStackRef.current.pop()
-    if (!previousNodes) return
+    const previous = decisionUndoStackRef.current.pop()
+    if (!previous) return
     isUndoingDecisionRef.current = true
-    updateManual({ decisionNodes: previousNodes })
+    updateManual({
+      decisionNodes: previous.nodes,
+      ...(previous.stepNotes.size ? {
+        steps: selectedManual.steps.map(step => previous.stepNotes.has(step.id) ? { ...step, workNotes: previous.stepNotes.get(step.id) } : step),
+      } : {}),
+    })
     isUndoingDecisionRef.current = false
     setFlowContextMenu(null)
     setFlowEdgeMenu(null)
@@ -1345,7 +1360,7 @@ function App() {
     const node = nodeOverride ?? decisionNodeMap.get(nodeId)
     if (!node) return
     setSelectedDecisionNodeId(nodeId)
-    setDecisionEditDraft({ ...node })
+    setDecisionEditDraft({ ...node, workNotes: notesForNode(node, selectedManual.steps) })
     setDecisionBranchDrafts(getDecisionBranches(node).map((branch) => ({ ...branch })))
     setDecisionEditorError('')
     setDecisionConnectionTargetId(null)
@@ -1379,6 +1394,8 @@ function App() {
       detail: decisionEditDraft.detail,
     }
     const contentChanged = originalNode.type !== patch.type || originalNode.title !== patch.title || originalNode.detail !== patch.detail
+    const workNotes = normalizeWorkNotes(decisionEditDraft.workNotes)
+    const notesChanged = JSON.stringify(workNotes) !== JSON.stringify(normalizeWorkNotes(notesForNode(originalNode, selectedManual.steps)))
     const branchesChanged = patch.type === 'question' && (
       originalNode.type !== 'question' || JSON.stringify(decisionBranchDrafts) !== JSON.stringify(getDecisionBranches(originalNode))
     )
@@ -1395,16 +1412,17 @@ function App() {
         return
       }
     }
-    const hasChanges = contentChanged || branchesChanged
+    const hasChanges = contentChanged || branchesChanged || notesChanged
     if (hasChanges) {
       const sameTitleNodeIds = getSameTitleNodeIds(originalNode.id)
-      const shouldPropagate = contentChanged && sameTitleNodeIds.length > 0 && window.confirm(
+      const shouldPropagate = (contentChanged || notesChanged) && sameTitleNodeIds.length > 0 && window.confirm(
         `表示内容が同じカードが${sameTitleNodeIds.length}件あります。\nほかのカードにも同じ変更を反映しますか？`,
       )
       const targetIds = shouldPropagate ? [originalNode.id, ...sameTitleNodeIds] : [originalNode.id]
-      updateManual({
-        decisionNodes: nextNodes.map((node) => (targetIds.includes(node.id) ? { ...node, ...patch } : node)),
-      })
+      const editedNodes = contentChanged ? nextNodes.map(node => targetIds.includes(node.id) ? { ...node, ...patch } : node) : nextNodes
+      updateManual(notesChanged
+        ? applyWorkNotesToNodes(selectedManual.steps, editedNodes, targetIds, workNotes)
+        : { decisionNodes: editedNodes })
     }
     setFirebaseMessage(hasChanges ? 'カードの編集を確定しました' : 'カードの編集内容に変更はありません')
     closeDecisionEditor()
@@ -1944,6 +1962,7 @@ function App() {
       id: `decision-copy-${createdAt}`,
       title: sourceNode.title || '名称未設定',
       sourceStepId: undefined,
+      workNotes: notesForNode(sourceNode, selectedManual.steps),
       flowPosition: {
         x: position.x + 34,
         y: position.y + 34,
@@ -2593,7 +2612,7 @@ function App() {
       updateManual({
         decisionNodes: decisionNodes.map((node) =>
           node.id === existingNode.id
-            ? { ...node, title: step.title || '名称未設定の作業', detail: step.detail, media: [...(node.media ?? []).filter(item => !step.videos?.some(video => video.id === item.id)), ...(step.videos ?? [])] }
+            ? { ...node, title: step.title || '名称未設定の作業', detail: step.detail, workNotes: step.workNotes ?? node.workNotes, media: [...(node.media ?? []).filter(item => !step.videos?.some(video => video.id === item.id)), ...(step.videos ?? [])] }
             : node,
         ),
       })
@@ -2611,6 +2630,7 @@ function App() {
       type: 'action',
       title: step.title || '名称未設定の作業',
       detail: step.detail,
+      workNotes: step.workNotes,
       sourceStepId: step.id,
       media: step.videos ?? [],
       flowPosition: {
@@ -2624,6 +2644,10 @@ function App() {
     })
     showLinkedFlowCard(node.id)
     setFirebaseMessage(`「${node.title}」をフローチャートへ追加しました`)
+  }
+
+  const changeStepWorkNotes = (stepId: number, workNotes: WorkNotes) => {
+    updateManual(applyWorkNotesToStep(selectedManual.steps, decisionNodes, stepId, workNotes))
   }
 
   const removeStep = (stepId: number) => {
@@ -3540,7 +3564,7 @@ function App() {
                 </li>
                 <li>
                   <h3>カードを1回クリックして内容を編集する</h3>
-                  <p>「移動」モードでカードをクリックすると編集画面が開きます。「表示内容」には短い作業名、「現場への指示」には実施方法・注意点・確認事項を入力し、「確定」を押します。未確定のテキスト変更を取り消すときは「戻す」を押します。</p>
+                  <p>「移動」モードでカードをクリックすると編集画面が開きます。「表示内容」には短い作業名、「現場への指示」には実施方法を入力します。必要に応じて「急所」に外せない確認、「ポイント」に作業のコツ、「過去トラ」に過去の不具合と再発防止策を記録してから「確定」を押します。取り消すときは「戻す」を押します。</p>
                   <p>写真は「資料追加」から登録します。動画は「手順作成」の「動画素材」で素材を選び、「切り取って手順に追加」から編集して、挿入先にこのカードを選びます。添付済みのカードには添付マークが付きます。カードのドラッグは位置の移動で、編集画面は開きません。</p>
                 </li>
                 <li>
@@ -3630,6 +3654,7 @@ function App() {
                 <p>手順ごとに追加した動画は作業カードにもコピーされます。全体動画の開始時刻や検査画像はコピーされないため、必要な写真はカードの「資料追加」から登録してください。</p>
               </aside>
               <p className="guide-use-summary"><strong>使い分け:</strong> 作業の順番や判断による分岐はフローチャート、動作の実演や時間指定の見直しはチャプター手順。両方を作る場合は、動画で区切りを登録してから「フローへ追加」を使うと、手順名と説明の再入力を減らせます。</p>
+              <p>チャプター手順でも「急所」「ポイント」「過去トラ」を入力できます。対応する作業カードがある場合、この3項目はどちらで編集しても反映されます。翻訳表示でも、この3項目は入力した原文で表示されます。</p>
             </section>
 
             <VideoWorkflowGuide />
@@ -4165,6 +4190,8 @@ function App() {
                             }))}
                           />
                         </label>
+                        <WorkNotesFields notes={(decisionEditDraft ?? editingDecisionNode).workNotes} disabled={isEditingLocked}
+                          onChange={workNotes => setDecisionEditDraft(current => ({ ...(current ?? editingDecisionNode), workNotes }))} />
                       </div>
                       {(decisionEditDraft ?? editingDecisionNode).type === 'question' && (
                         <DecisionBranchFields
@@ -4365,6 +4392,8 @@ function App() {
                             onBlur={() => finishDecisionSync(node.id, 'detail')}
                           />
                         </label>
+                        <WorkNotesFields notes={notesForNode(node, selectedManual.steps)} disabled={isEditingLocked}
+                          onChange={workNotes => updateManual(applyWorkNotesToNodes(selectedManual.steps, decisionNodes, [node.id], workNotes))} />
                         <section className="decision-media-section" aria-label="ノードの参照資料">
                           <header>
                             <div>
@@ -4728,6 +4757,9 @@ function App() {
                         }}
                       />
                     </label>
+                    <div className="wide-field" onClick={event => event.stopPropagation()}>
+                      <WorkNotesFields notes={step.workNotes} onChange={workNotes => changeStepWorkNotes(step.id, workNotes)} />
+                    </div>
                     <div className="step-flow-action" onClick={(event) => event.stopPropagation()}>
                       <button
                         className={decisionNodes.some((node) => node.sourceStepId === step.id) ? 'linked' : ''}
@@ -5086,6 +5118,7 @@ function App() {
                           <strong>{renderViewerText(translatedSteps.get(step.id)?.title, step.title)}</strong>
                         </button>
                         <p>{renderViewerText(translatedSteps.get(step.id)?.detail, step.detail)}</p>
+                        <WorkNotesView notes={step.workNotes} />
                         <div className="step-video-attachments">{step.videos?.map(media => <StepVideoPlayer key={media.id} media={media} />)}</div>
                         <div className="inspection-gallery viewer-gallery">
                           {(step.inspectionImages ?? []).map((image) => (
@@ -5132,6 +5165,7 @@ function App() {
                       <strong>{renderViewerText(translatedSteps.get(step.id)?.title, step.title)}</strong>
                     </button>
                     <p>{renderViewerText(translatedSteps.get(step.id)?.detail, step.detail)}</p>
+                    <WorkNotesView notes={step.workNotes} />
                     <div className="step-video-attachments">{step.videos?.map(media => <StepVideoPlayer key={media.id} media={media} />)}</div>
                     <div className="inspection-gallery viewer-gallery">
                       {(step.inspectionImages ?? []).map((image) => (
@@ -5218,6 +5252,7 @@ function App() {
                     <section className="decision-runner-instruction">
                       <span className="decision-runner-section-label">作業指示</span>
                       <p>{activeViewerDecisionNode?.detail || activeDecisionNode.detail ? renderViewerText(activeViewerDecisionNode?.detail, activeDecisionNode.detail) : '現場への指示を入力してください。'}</p>
+                      <WorkNotesView notes={notesForNode(activeDecisionNode, selectedManual.steps)} />
                     </section>
                     <div className="decision-runner-media-stage">
                       <span className="decision-runner-section-label">写真・動画</span>

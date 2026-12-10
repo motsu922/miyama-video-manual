@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { getDecisionBranches } from './decisionBranches'
 import { getManualDocumentRows } from './manualDocumentRows'
 import { getJapaneseOriginal } from './viewerBilingual'
+import { WorkNotesView } from './WorkNotes'
 import type { DecisionNodeMedia, Manual, ManualTranslation, Step } from './types'
 import './ManualDocumentView.css'
 
@@ -81,7 +82,7 @@ export default function ManualDocumentView({ manual, translation, hasVideo, onIm
             </button>}
             <figcaption>{item.category && <strong>{item.category} </strong>}{item.name}</figcaption>
           </figure>) : <span className="manual-document-empty">資料なし</span>}</div></td>
-          <td><div className="manual-document-text"><Text value={translated?.detail} original={source.detail || ''} /></div></td>
+          <td><div className="manual-document-text"><Text value={translated?.detail} original={source.detail || ''} /></div><WorkNotesView notes={source.workNotes ?? step?.workNotes} /></td>
         </tr>
       })}</tbody>
     </table>

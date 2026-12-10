@@ -1,10 +1,13 @@
 export type ApprovalStatus = 'draft' | 'review' | 'approved' | 'published'
 
+export type WorkNotes = { critical?: string; points?: string; pastTrouble?: string }
+
 export type Step = {
   id: number
   time: string
   title: string
   detail: string
+  workNotes?: WorkNotes
   inspectionImages?: InspectionImage[]
   videos?: DecisionNodeMedia[]
 }
@@ -117,6 +120,7 @@ export type DecisionNode = {
   type: DecisionNodeType
   title: string
   detail: string
+  workNotes?: WorkNotes
   sourceStepId?: number
   flowPosition?: {
     x: number

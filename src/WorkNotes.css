@@ -1,0 +1,16 @@
+.work-notes-fields { grid-column:1 / -1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; min-width:0; }
+.work-notes-fields label { display:grid; gap:4px; align-content:start; min-width:0; font-size:13px; font-weight:700; }
+.work-notes-fields textarea { display:block; width:100%; min-width:0; min-height:58px; resize:vertical; }
+.work-notes-view { display:grid; gap:8px; margin:12px 0 0; text-align:left; }
+.work-notes-view > div { padding:8px 10px; border-left:3px solid #45847a; border-radius:4px; background:#eef6f4; min-width:0; }
+.work-notes-view > .work-note-critical { border-left-color:#c5752d; background:#fff4e8; }
+.work-notes-view > .work-note-pastTrouble { border-left-color:#5f75a5; background:#eff3fa; }
+.work-notes-view dt { font-size:13px; font-weight:800; color:#25374b; }
+.work-notes-view dd { margin:3px 0 0; font-size:14px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.decision-runner-instruction .work-notes-view { width:100%; }
+@media (max-width:900px) {
+  .step-card .work-notes-fields { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:650px) {
+  .work-notes-fields { grid-template-columns:minmax(0,1fr); }
+}

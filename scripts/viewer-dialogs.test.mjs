@@ -23,7 +23,7 @@ const url = 'data:audio/wav;base64,' + wave.toString('base64')
 const clip = { id: 'a', name: 'クリップ1', url, duration: 4, trimStart: 1, trimEnd: 2 }
 const manual = { id: 'popup-test', title: '設備の点検手順', department: '製造課', status: 'published', owner: '', tags: [], videoUrl: '', thumbnail: '', duration: '00:03', updatedAt: '2026-12-10', version: 'v1.0', reviewers: [], checks: [], approvalHistory: [],
   videoClips: [clip, { ...clip, id: 'b', name: 'クリップ2', trimStart: 2, trimEnd: 3 }],
-  steps: Array.from({ length: 18 }, (_, i) => ({ id: i + 1, time: '00:01', title: '点検 ' + (i + 1), detail: '確認' })),
+  steps: Array.from({ length: 18 }, (_, i) => ({ id: i + 1, time: '00:01', title: '点検 ' + (i + 1), detail: '確認', ...(i === 0 ? { workNotes: { critical: '照合する', points: '印に合わせる', pastTrouble: '裏表が逆だった' } } : {}) })),
   translations: { pt: { language: 'pt', title: 'Manual de verificacao', department: 'Producao', tags: [], steps: [], translatedAt: '2026-12-10' } },
 }
 await page.route('**/src/manualRepository.ts*', route => route.fulfill({ contentType: 'text/javascript', body: `
@@ -55,6 +55,9 @@ try {
   await qr.getByRole('button', { name: '閉じる', exact: true }).click()
   assert.ok(await manager.isVisible())
   await view(); await table.waitFor()
+  const firstNotes = table.locator('tbody tr').first().locator('.work-notes-view')
+  assert.deepEqual(await firstNotes.locator('dt').allTextContents(), ['急所', 'ポイント', '過去トラ'])
+  assert.equal(await table.locator('tbody tr').nth(1).locator('.work-notes-view').count(), 0)
   await page.getByRole('button', { name: '手順確認', exact: true }).click()
   await page.locator('.library-view').waitFor()
   await page.getByRole('button', { name: '一覧', exact: true }).click()
@@ -87,6 +90,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(base + '?manual=' + manual.id)
   await page.locator('.qr-simple-steps').waitFor()
+  assert.equal(await page.locator('.qr-simple-steps .work-note-pastTrouble dd').innerText(), '裏表が逆だった')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
   assert.deepEqual(errors, [])
   console.log('PASS viewer layout reset, QR dialog/copy/print, playlist boundary seek, video popup, language/scroll/focus preservation and responsive QR.')
