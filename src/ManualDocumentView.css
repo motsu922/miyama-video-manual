@@ -31,9 +31,10 @@
 .manual-document-media { display: grid; gap: 16px; }
 .manual-document-media figure { margin: 0; min-width: 0; }
 .manual-document-media button { position: relative; display: block; width: 100%; padding: 0; background: #f4f6f8; border: 1px solid #d8e0e9; }
-.manual-document-media img, .manual-document-media video { display: block; width: 100%; height: auto; max-height: 400px; object-fit: contain; }
-.manual-document-media video { background: #101010; min-height: 180px; }
+.manual-document-media img { display: block; width: 100%; height: auto; max-height: 400px; object-fit: contain; }
 .manual-document-media button > svg { position: absolute; right: 6px; bottom: 6px; padding: 3px; box-sizing: content-box; background: #fff; border-radius: 4px; color: #17202f; }
+.manual-document-media .manual-document-video { display:flex; align-items:center; justify-content:center; gap:8px; min-height:58px; padding:8px; border-radius:6px; background:#eef4ff; color:#174fba; font-size:14px; font-weight:700; }
+.manual-document-media .manual-document-video > svg { position:static; flex:none; padding:0; background:transparent; color:inherit; }
 .manual-document-media figcaption { font-size: 12px; line-height: 1.5; color: #526273; margin-top: 5px; overflow-wrap: anywhere; }
 .manual-document-empty { display: block; color: #67788b; padding: 16px 0; font-size: 13px; text-align: center; }
 .manual-document-routes { margin-top: 24px; padding-top: 12px; border-top: 1px solid #d8e0e9; font-size: 13px; }
@@ -51,4 +52,3 @@
   .manual-viewer-shell .viewer-language-title { flex: 1 1 240px; }
   .manual-viewer-shell .viewer-language-actions { flex-wrap: wrap; }
 }
-

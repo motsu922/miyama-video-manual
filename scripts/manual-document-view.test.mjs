@@ -69,7 +69,7 @@ try {
   await page.locator('.decision-runner').waitFor()
   await page.getByRole('button', { name: '手順書', exact: true }).click()
   await table.waitFor()
-  for (const width of [1024, 390]) {
+  for (const width of [890, 390]) {
     await page.setViewportSize({ width, height: 844 })
     assert.equal(await table.count(), 0)
     await page.locator('.decision-runner').waitFor()
@@ -98,14 +98,17 @@ try {
   manuals = [{ ...manual, id: 'video-test', decisionNodes: [], videoUrl, videoClips: [{ id: 'clip', name: 'Test clip', url: videoUrl, duration: 2.4, trimStart: 0, trimEnd: 2.4 }], steps: [{ id: 1, time: '00:01', title: '動画手順', detail: '動画を確認' }] }]
   await page.goto(`${base}?manual=video-test`)
   await page.getByRole('button', { name: '00:01から動画を見る' }).click()
-  await page.locator('.viewer-video-stage video').waitFor()
+  const video = page.getByRole('dialog').locator('video')
+  await video.waitFor()
   try {
-    await page.waitForFunction(() => document.querySelector('.viewer-video-stage video')?.currentTime >= 0.95, undefined, { timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('.viewer-dialog video')?.currentTime >= 0.95, undefined, { timeout: 10000 })
   } catch (error) {
-    console.log(await page.locator('.viewer-video-stage video').evaluate(video => ({ time: video.currentTime, duration: video.duration, state: video.readyState, error: video.error?.message, paused: video.paused })))
+    console.log(await video.evaluate(video => ({ time: video.currentTime, duration: video.duration, state: video.readyState, error: video.error?.message, paused: video.paused })))
     throw error
   }
+  assert.ok(await table.isVisible())
+  await page.keyboard.press('Escape')
+  assert.equal(await video.count(), 0)
   assert.deepEqual(errors, [])
   console.log(`PASS reference: ${result.count} procedures / ${result.photos} photos, full text, metadata, original images, fullscreen, bilingual text, desktop/tablet/mobile, mode switch, branch links, video seek; no Firebase writes`)
 } finally { await browser.close() }
-

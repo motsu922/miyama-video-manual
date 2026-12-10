@@ -1,0 +1,17 @@
+.viewer-dialog { width:min(860px,calc(100% - 24px)); max-width:none; max-height:calc(100dvh - 24px); padding:0; border:1px solid #c7d2dd; border-radius:8px; background:#fff; color:#17202f; overflow:auto; }
+.viewer-dialog::backdrop { background:#132034b8; }
+.viewer-dialog > header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; }
+.viewer-dialog > header h2 { margin:0; min-width:0; overflow-wrap:anywhere; font-size:17px; }
+.viewer-dialog > header button { display:grid; place-items:center; width:40px; height:40px; flex:none; border:1px solid #ccd6e2; border-radius:6px; background:#fff; color:#233449; }
+.viewer-dialog .step-video-picture { max-height:calc(100dvh - 170px); }
+.viewer-dialog-playlist { padding:10px 16px; color:#425469; font-size:13px; overflow-wrap:anywhere; }
+.viewer-dialog-qr { width:min(410px,calc(100% - 24px)); }
+.viewer-dialog-qr .manual-qr-panel { border:0; border-radius:0; border-top:1px solid #dbe3e9; }
+.viewer-dialog-qr h3 { margin:0; overflow-wrap:anywhere; }
+.viewer-dialog-qr output:empty { display:none; }
+.viewer-dialog-qr input { width:100%; min-width:0; }
+@media print {
+  body[data-print-mode='qr'] .viewer-dialog-qr { position:absolute; inset:0; width:100%; max-height:none; height:190mm; border:0; margin:0; overflow:visible; }
+  body[data-print-mode='qr'] .viewer-dialog-qr::backdrop { background:none; }
+  body[data-print-mode='qr'] #manual-qr-panel :is(.manual-qr-actions, output, input) { display:none; }
+}

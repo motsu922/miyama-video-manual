@@ -4,7 +4,6 @@ import { getDecisionBranches } from './decisionBranches'
 import { getManualDocumentRows } from './manualDocumentRows'
 import { getJapaneseOriginal } from './viewerBilingual'
 import type { DecisionNodeMedia, Manual, ManualTranslation, Step } from './types'
-import StepVideoPlayer from './StepVideoPlayer'
 import './ManualDocumentView.css'
 
 type Props = {
@@ -13,6 +12,7 @@ type Props = {
   hasVideo: boolean
   onImage: (image: { src: string; alt: string }) => void
   onPlayStep: (step: Step) => void
+  onPlayMedia: (media: DecisionNodeMedia) => void
 }
 
 function Text({ value, original }: { value?: string; original: string }) {
@@ -20,7 +20,7 @@ function Text({ value, original }: { value?: string; original: string }) {
   return <>{value || original}{japanese && <small className="viewer-japanese" lang="ja">{japanese}</small>}</>
 }
 
-export default function ManualDocumentView({ manual, translation, hasVideo, onImage, onPlayStep }: Props) {
+export default function ManualDocumentView({ manual, translation, hasVideo, onImage, onPlayStep, onPlayMedia }: Props) {
   const rows = useMemo(() => getManualDocumentRows(manual), [manual])
   const numbers = new Map(rows.flatMap((row, index) => row.node ? [[row.node.id, index + 1] as const] : []))
   const translatedNodes = new Map(translation?.decisionNodes?.map(node => [node.id, node]))
@@ -74,7 +74,9 @@ export default function ManualDocumentView({ manual, translation, hasVideo, onIm
             </div>}
           </td>
           <td><div className="manual-document-media">{media.length ? media.map(item => <figure key={item.id}>
-            {item.kind === 'video' ? <StepVideoPlayer media={item} /> : <button type="button" aria-label={`${item.name}を全画面表示`} onClick={() => onImage({ src: item.url, alt: item.name })}>
+            {item.kind === 'video' ? <button className="manual-document-video" type="button" aria-label={`${item.name}を再生`} onClick={() => onPlayMedia(item)}>
+              <PlayCircle size={26} aria-hidden="true" /><span>動画を再生</span>
+            </button> : <button type="button" aria-label={`${item.name}を全画面表示`} onClick={() => onImage({ src: item.url, alt: item.name })}>
               <img src={item.url} alt={item.name} loading="lazy" /><Maximize2 size={18} aria-hidden="true" />
             </button>}
             <figcaption>{item.category && <strong>{item.category} </strong>}{item.name}</figcaption>

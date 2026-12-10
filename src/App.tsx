@@ -46,7 +46,6 @@ import {
   lazy,
   Suspense,
 } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
 import './App.css'
 import miyamaLogo from './assets/miyama-logo.png'
 import { isFirebaseConfigured } from './firebase'
@@ -54,6 +53,7 @@ import DecisionBranchFields from './DecisionBranchFields'
 import DecisionFlowLabel from './DecisionFlowLabel'
 import DecisionFlowCardContent from './DecisionFlowCardContent'
 import ManualDocumentView from './ManualDocumentView'
+import { ManualQrDialog, ManualVideoDialog, type ViewerVideoRequest } from './ManualViewerDialogs'
 import ManualManagement from './ManualManagement'
 import { getManualReadiness, manualName, matchesManualQuery } from './manualIndex'
 import './AuthoringJourney.css'
@@ -587,7 +587,9 @@ function App() {
     new URLSearchParams(window.location.search).get('guide') === '1' ? 'guide' : 'home',
   )
   const [query, setQuery] = useState('')
-  const [pendingQrManualId, setPendingQrManualId] = useState<string | null>(null)
+  const [qrManualToShare, setQrManualToShare] = useState<Manual | null>(null)
+  const [viewerVideo, setViewerVideo] = useState<ViewerVideoRequest | null>(null)
+  const [isAuthoringPreview, setIsAuthoringPreview] = useState(false)
   const [isUploading, setIsUploading] = useState(false)
   const [pendingInspectionImage, setPendingInspectionImage] = useState<PendingInspectionImage | null>(null)
   const [fullscreenViewerImage, setFullscreenViewerImage] = useState<{ src: string; alt: string } | null>(null)
@@ -599,10 +601,10 @@ function App() {
   const [viewerName, setViewerName] = useState('')
   const [viewerLanguage, setViewerLanguage] = useState<ManualLanguage>('ja')
   const [viewerLayout, setViewerLayout] = useState<'document' | 'interactive'>('document')
-  const [isDesktopViewer, setIsDesktopViewer] = useState(() => window.matchMedia('(min-width: 1100px)').matches)
+  const [isDesktopViewer, setIsDesktopViewer] = useState(() => window.matchMedia('(min-width: 1100px), (min-width: 900px) and (orientation: landscape)').matches)
   const showDocumentViewer = isDesktopViewer && viewerLayout === 'document' && (view === 'library' || view === 'decision')
   useEffect(() => {
-    const media = window.matchMedia('(min-width: 1100px)')
+    const media = window.matchMedia('(min-width: 1100px), (min-width: 900px) and (orientation: landscape)')
     const update = () => setIsDesktopViewer(media.matches)
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
@@ -822,6 +824,8 @@ function App() {
       view === 'home' || view === 'guide' ? 'edit' : view,
   ) => {
     if (editingBusy) return false
+    setIsAuthoringPreview(false)
+    if (nextView === 'library' || nextView === 'decision') setViewerLayout('document')
     if (manualId === selectedManual.id) {
       setView(nextView)
       window.scrollTo(0, 0)
@@ -835,6 +839,7 @@ function App() {
 
   const goHome = () => {
     if (editingBusy) return
+    setIsAuthoringPreview(false)
     setView('home')
     window.scrollTo(0, 0)
   }
@@ -850,24 +855,26 @@ function App() {
   }
 
   const openManualQr = (manualId: string) => {
-    if (manuals.find(manual => manual.id === manualId)?.status !== 'published') {
+    if (editingBusy) return
+    const manual = manuals.find(item => item.id === manualId)
+    if (manual?.status !== 'published') {
       setSaveError('公開後にQRコードを発行できます。')
       return
     }
-    if (selectManual(manualId, 'library')) {
-      setViewerLayout('interactive')
-      setPendingQrManualId(manualId)
-    }
+    setQrManualToShare(manual)
   }
 
-  useEffect(() => {
-    if (!pendingQrManualId || selectedManual.id !== pendingQrManualId || view !== 'library') return
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById('manual-qr-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      setPendingQrManualId(null)
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [pendingQrManualId, selectedManual.id, view])
+  const openManualViewer = (manual: Manual, { preview = false, flow = false } = {}) => {
+    if (!selectManual(manual.id, flow || manual.decisionNodes?.length ? 'decision' : 'library')) return
+    setViewerLayout(flow ? 'interactive' : 'document')
+    setIsAuthoringPreview(preview)
+  }
+
+  const closeAuthoringPreview = () => {
+    setIsAuthoringPreview(false)
+    setView('edit')
+    window.scrollTo(0, 0)
+  }
 
   useEffect(() => {
     if (!hasAnyUnsavedChanges && !isUploading) return
@@ -915,14 +922,14 @@ function App() {
     () => buildDecisionFlowChart(decisionNodes, decisionStartNodeId),
     [decisionNodes, decisionStartNodeId],
   )
-  const manualQrUrl = useMemo(() => {
+  const manualQrUrl = (manual: Manual) => {
     const url = new URL(window.location.href)
     url.search = ''
     url.hash = ''
-    url.searchParams.set('manual', selectedManual.id)
-    if (decisionNodes.length > 0) url.searchParams.set('view', 'decision')
+    url.searchParams.set('manual', manual.id)
+    if (manual.decisionNodes?.length) url.searchParams.set('view', 'decision')
     return url.toString()
-  }, [decisionNodes.length, selectedManual.id])
+  }
   const videoClips = useMemo<VideoClip[]>(() => {
     if (selectedManual.videoClips?.length) return selectedManual.videoClips
     if (!selectedManual.videoUrl) return []
@@ -1195,7 +1202,7 @@ function App() {
       if (playableDuration === 0 && isLastClip) {
         return { index, time: clip.trimStart + Math.max(0, seconds - elapsed) }
       }
-      if (seconds <= elapsed + playableDuration || isLastClip) {
+      if (seconds < elapsed + playableDuration || isLastClip) {
         return { index, time: Math.min(clipEnd, clip.trimStart + Math.max(0, seconds - elapsed)) }
       }
       elapsed += playableDuration
@@ -2164,15 +2171,6 @@ function App() {
     return {
       nextNodeId: condition?.condition?.nextNodeId ?? node.nextNodeId,
       matchedSelection: condition?.selection,
-    }
-  }
-
-  const copyManualQrLink = async () => {
-    try {
-      await navigator.clipboard.writeText(manualQrUrl)
-      setFirebaseMessage('現場掲示用のQRリンクをコピーしました')
-    } catch {
-      setFirebaseMessage('リンクをコピーできませんでした。QRコードを読み取って利用してください')
     }
   }
 
@@ -3218,6 +3216,8 @@ function App() {
 
   return (
     <main className={`app-shell ${isQrViewer ? 'qr-viewer-shell' : ''} ${view === 'home' || view === 'guide' ? 'home-shell' : ''} ${view === 'edit' ? 'authoring-shell' : ''} ${view === 'library' || view === 'decision' ? 'manual-viewer-shell' : ''} ${showDocumentViewer ? 'document-viewer-shell' : ''}`}>
+      {viewerVideo && <ManualVideoDialog request={viewerVideo} onClose={() => setViewerVideo(null)} />}
+      {qrManualToShare && <ManualQrDialog manual={qrManualToShare} url={manualQrUrl(qrManualToShare)} onClose={() => setQrManualToShare(null)} onPrint={() => printWithMode('qr')} />}
       {videoWorkflow && <VideoWorkflowDialog manual={selectedManual} request={videoWorkflow} onClose={() => setVideoWorkflow(null)} onInsert={insertEditedVideo} />}
       <aside className="sidebar" aria-label="WEBマニュアル一覧">
         <div className="brand">
@@ -3289,7 +3289,7 @@ function App() {
                   <Pencil size={13} aria-hidden="true" />
                   編集
                 </button>
-                <button type="button" onClick={() => selectManual(manual.id, (manual.decisionNodes?.length ?? 0) > 0 ? 'decision' : 'library')}>
+                <button type="button" onClick={() => openManualViewer(manual)}>
                   <Eye size={13} aria-hidden="true" />
                   閲覧
                 </button>
@@ -3388,8 +3388,8 @@ function App() {
                 承認
               </button>
               <button
-                className={view === 'library' ? 'selected' : ''}
-                onClick={() => setView('library')}
+                className={view === 'library' || (showDocumentViewer && view === 'decision') ? 'selected' : ''}
+                onClick={() => openManualViewer(selectedManual)}
               >
                 <Library size={17} aria-hidden="true" />
                 閲覧
@@ -3402,8 +3402,8 @@ function App() {
                 フラッシュテスト
               </button>
               <button
-                className={view === 'decision' ? 'selected' : ''}
-                onClick={() => setView('decision')}
+                className={view === 'decision' && !showDocumentViewer ? 'selected' : ''}
+                onClick={() => openManualViewer(selectedManual, { flow: true })}
               >
                 <GitBranch size={17} aria-hidden="true" />
                 フロー閲覧
@@ -3417,9 +3417,9 @@ function App() {
           <header className="viewer-language-header" ref={viewerLanguageHeaderRef}>
             <div className="viewer-language-title">
               {!isQrViewer && (
-                <button type="button" onClick={goHome}>
+                <button type="button" onClick={isAuthoringPreview ? closeAuthoringPreview : goHome}>
                   <ArrowLeft size={16} aria-hidden="true" />
-                  一覧
+                  {isAuthoringPreview ? '編集に戻る' : '一覧'}
                 </button>
               )}
               <div>
@@ -3428,6 +3428,7 @@ function App() {
               </div>
             </div>
             <div className="viewer-language-actions">
+              {!isQrViewer && !isAuthoringPreview && isPublished && <button className="flowchart-visibility-toggle" type="button" onClick={() => openManualQr(selectedManual.id)}><QrCode size={16} aria-hidden="true" />QR発行</button>}
               {isDesktopViewer && <div className="viewer-display-toggle" role="group" aria-label="閲覧形式">
                 <button type="button" aria-pressed={showDocumentViewer} onClick={() => setViewerLayout('document')}><FileSpreadsheet size={16} aria-hidden="true" />手順書</button>
                 <button type="button" aria-pressed={!showDocumentViewer} onClick={() => setViewerLayout('interactive')}><PlayCircle size={16} aria-hidden="true" />手順確認</button>
@@ -3466,7 +3467,7 @@ function App() {
         <div hidden={view !== 'home'}><ManualManagement manuals={manuals} dirty={dirtyManualIds} statusLabels={statusLabels}
           loading={manualsLoading} loadError={manualsLoadError} busy={editingBusy} onCreate={createManual}
           onEdit={manual => selectManual(manual.id, 'edit')}
-          onView={manual => selectManual(manual.id, manual.decisionNodes?.length ? 'decision' : 'library')}
+          onView={openManualViewer}
           onQr={manual => openManualQr(manual.id)}
           onDuplicate={manual => void duplicateManual(manual)}
           onRemove={manual => void removeManual(manual)}
@@ -3513,7 +3514,7 @@ function App() {
                 <span>4</span>
                 <div>
                   <h3>内容を確認して公開</h3>
-                  <p>「確認・保存」でプレビューを開き、現場表示を確認します。「作成」に戻り「公開に切替」を押します。</p>
+                  <p>「確認・保存」でプレビューを開き、現場表示を確認します。「編集に戻る」を押してから「公開に切替」を選びます。</p>
                 </div>
               </li>
               <li>
@@ -3560,7 +3561,7 @@ function App() {
                 </li>
                 <li>
                   <h3>保存して、すべての経路を試す</h3>
-                  <p>「確認・保存」で下書きを保存し、プレビューで開始地点から選択肢を押して写真・指示・進み先を確認します。すべての分岐が完了まで進めるかを確認してから「公開に切替」を押してください。</p>
+                  <p>「確認・保存」で下書きを保存し、プレビューを開きます。手順書形式では「手順確認」に切り替え、開始地点から写真・指示・進み先を確認してください。すべての分岐を確認したら「編集に戻る」から公開します。</p>
                 </li>
               </ol>
               <div className="guide-worked-example">
@@ -4810,7 +4811,7 @@ function App() {
               </p>}
               <div className="authoring-next">
                 <button type="button" onClick={() => setStage('content')}><ArrowLeft size={17} />内容作成へ</button>
-                <button type="button" disabled={!readiness.hasContent || editingBusy} onClick={() => { setViewerLayout('interactive'); selectManual(selectedManual.id, decisionNodes.length ? 'decision' : 'library') }}><Eye size={17} />プレビュー</button>
+                <button type="button" disabled={!readiness.hasContent || editingBusy} onClick={() => openManualViewer(selectedManual, { preview: true })}><Eye size={17} />プレビュー</button>
                 {!isPublished && <button type="button" onClick={() => selectManual(selectedManual.id, 'approval')}><ShieldCheck size={17} />承認手続き</button>}
                 {!isEditingLocked && <button type="button" disabled={editingBusy} onClick={() => void persistSelectedManual()}><Save size={17} />下書き保存</button>}
                 {!isPublished && <button className="authoring-primary" type="button" disabled={!readiness.hasName || !readiness.hasContent || editingBusy} onClick={() => void toggleManualVisibility()}><Eye size={17} />公開に切替</button>}
@@ -4946,16 +4947,8 @@ function App() {
         )}
 
         {showDocumentViewer && <ManualDocumentView manual={selectedManual} translation={viewerTranslation} hasVideo={Boolean(viewerClip)}
-          onImage={setFullscreenViewerImage} onPlayStep={(step) => {
-            const seconds = parseStepTime(step.time)
-            const position = getComposedPosition(seconds)
-            pendingViewerSeekRef.current = position.time
-            resumeViewerClipRef.current = true
-            setViewerClipIndex(position.index)
-            setCurrentVideoTime(seconds)
-            setViewerLayout('interactive')
-            setView('library')
-            window.scrollTo({ top: 0, behavior: 'instant' })
+          onImage={setFullscreenViewerImage} onPlayMedia={media => setViewerVideo({ media })} onPlayStep={(step) => {
+            setViewerVideo({ title: step.title, clips: videoClips, ...getComposedPosition(parseStepTime(step.time)) })
           }} />}
 
         {view === 'library' && !showDocumentViewer && (
@@ -5181,39 +5174,6 @@ function App() {
                     判定資料
                   </span>
                 </div>
-              </section>
-              <section className="manual-qr-panel" id="manual-qr-panel">
-                <div className="manual-qr-copy">
-                  <p className="eyebrow">現場掲示用</p>
-                  <h2>この作業のQRコード</h2>
-                  <p>
-                    {decisionNodes.length > 0
-                      ? '現場で読み取ると、スマホで手順フローを直接開けます。'
-                      : '現場で読み取ると、このマニュアルの閲覧画面を直接開きます。'}
-                  </p>
-                  {!isPublished && <span className="qr-draft-note">公開後にQRコードを発行できます</span>}
-                </div>
-                {isPublished && <QRCodeSVG
-                  aria-label={`${selectedManual.title}を開くQRコード`}
-                  bgColor="#ffffff"
-                  className="manual-qr-code"
-                  fgColor="#17202f"
-                  level="M"
-                  marginSize={2}
-                  size={164}
-                  value={manualQrUrl}
-                />}
-                {isPublished && <div className="manual-qr-actions">
-                  <button type="button" onClick={copyManualQrLink}>
-                    <Copy size={16} aria-hidden="true" />
-                    リンクをコピー
-                  </button>
-                  <button type="button" onClick={() => printWithMode('qr')}>
-                    <Printer size={16} aria-hidden="true" />
-                    QRコードを印刷
-                  </button>
-                </div>}
-                <small>整理No: {selectedManual.controlNo ?? '未設定'}</small>
               </section>
             </aside>
           </div>

@@ -4,7 +4,13 @@ import type { DecisionNodeMedia } from './types'
 import { videoTime } from './videoWorkflow'
 import './StepVideoPlayer.css'
 
-export default function StepVideoPlayer({ media, onFocusPoint }: { media: DecisionNodeMedia; onFocusPoint?: (x: number, y: number) => void }) {
+export default function StepVideoPlayer({ media, onFocusPoint, initialTime, autoPlay, onPlaybackEnd }: {
+  media: DecisionNodeMedia
+  onFocusPoint?: (x: number, y: number) => void
+  initialTime?: number
+  autoPlay?: boolean
+  onPlaybackEnd?: () => void
+}) {
   const video = useRef<HTMLVideoElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const [time, setTime] = useState(0)
@@ -12,9 +18,15 @@ export default function StepVideoPlayer({ media, onFocusPoint }: { media: Decisi
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState('')
   const [muted, setMuted] = useState(false)
+  const reachedEnd = useRef(false)
   const edit = media.videoEdit
   const start = edit?.trimStart ?? 0
   const end = edit?.trimEnd || duration
+  const finishPlayback = () => {
+    if (reachedEnd.current) return
+    reachedEnd.current = true
+    onPlaybackEnd?.()
+  }
   const moveFocus = (event: PointerEvent<HTMLDivElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
@@ -41,16 +53,24 @@ export default function StepVideoPlayer({ media, onFocusPoint }: { media: Decisi
         onLoadedMetadata={event => {
           const element = event.currentTarget
           setDuration(element.duration); element.playbackRate = edit?.playbackRate ?? 1
-          element.currentTime = start; setTime(start)
+          const finish = edit?.trimEnd || element.duration
+          const time = Math.max(start, Math.min(initialTime ?? start, finish))
+          element.currentTime = time; setTime(time)
+          if (autoPlay && time < finish) void element.play().catch(() => {})
         }} onTimeUpdate={event => {
           const element = event.currentTarget
-          if (end > start && element.currentTime >= end) { element.pause(); if (element.currentTime > end + 0.02) element.currentTime = end }
+          if (end > start && element.currentTime >= end) {
+            const wasPlaying = !element.paused
+            element.pause()
+            if (element.currentTime > end + 0.02) element.currentTime = end
+            if (wasPlaying) finishPlayback()
+          }
           setTime(element.currentTime)
         }} onSeeking={event => {
           const element = event.currentTarget
           if (element.currentTime < start) element.currentTime = start
           if (end > start && element.currentTime > end + 0.02) element.currentTime = end
-        }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+        }} onPlay={() => { reachedEnd.current = false; setPlaying(true) }} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); finishPlayback() }}
         onError={() => setError('動画を読み込めません。接続・形式を確認してください。')} />
       {edit?.spotlight && <div className="step-video-spotlight" style={{ background: `radial-gradient(circle at ${edit.focusX ?? 50}% ${edit.focusY ?? 50}%, transparent 0 16%, rgba(0,0,0,.65) 35%)` }} />}
       {edit?.caption && <div className={`step-video-caption ${edit.captionPosition ?? 'bottom'}`}>{edit.caption}</div>}
