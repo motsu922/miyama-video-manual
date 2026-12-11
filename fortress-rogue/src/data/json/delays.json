@@ -1,0 +1,10 @@
+{
+  "_comment": "ディレイ値（外部データ）。値を変更するだけで行動順のバランスを調整できる。",
+  "moveOnly": 100,
+  "normalShot": 200,
+  "splitShot": 300,
+  "terrainShot": 350,
+  "doubleShot": 450,
+  "special": 600,
+  "movePerPx": 0.6
+}

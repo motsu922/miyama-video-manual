@@ -1,0 +1,19 @@
+/** 物理・戦闘の基本定数。未確定値はここで一元管理し、後から調整できるようにする。 */
+export const FIXED_DT = 1 / 120; // 固定タイムステップ（秒）
+export const GRAVITY = 300; // px/s^2（下向き正）
+export const WIND_ACCEL_PER_UNIT = 4; // 風速1あたりの横加速度 px/s^2（質量1・風影響1の弾）
+export const WIND_MAX = 10;
+export const WIND_MAX_CHANGE = 4; // 1行動あたりの風の最大変化量
+export const TANK_FALL_GRAVITY = 420;
+export const TANK_FALL_MAX_SPEED = 360;
+export const OUT_OF_STAGE_MARGIN = 24; // ワールド下端からこの距離を超えたら落下撃破
+export const PROJECTILE_SIDE_MARGIN = 260; // 左右にこの距離を超えた弾は消滅
+export const PROJECTILE_MAX_TIME = 14; // 秒
+export const SELF_HIT_ARM_TIME = 0.12; // 発射直後に自機へ当たらない猶予（秒）
+export const COLLISION_SUBSTEP = 0.75; // 連続衝突判定の最大サンプリング間隔(px)
+export const ANGLE_MIN = 0;
+export const ANGLE_MAX = 90;
+export const POWER_MIN = 5;
+export const POWER_MAX = 100;
+export const SNAP_DOWN_PX = 5; // 移動時に吸着する下り段差
+export const SLOPE_PROBE_PX = 4; // 登坂判定の水平サンプル距離

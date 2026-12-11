@@ -1,0 +1,9 @@
+{
+  "_comment": "命中区分ごとの倍率と判定距離（外部データ）",
+  "blastMax": 0.5,
+  "nearMiss": 0.8,
+  "direct": 1.0,
+  "weakPoint": 1.5,
+  "nearMissRange": 6,
+  "weakPointPadding": 1
+}
